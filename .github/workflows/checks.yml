@@ -216,6 +216,7 @@ jobs:
             ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$tag" | grep -F "$repository@sha256:")
             [[ $ref =~ ^ghcr\.io/[a-z0-9_.-]+/[a-z0-9_.-]+@sha256:[0-9a-f]{64}$ ]]
             printf '%s=%s\n' "$component" "$ref" >> "$GITHUB_OUTPUT"
+          done
 
   deploy:
     needs: publish

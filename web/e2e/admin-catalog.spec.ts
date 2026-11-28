@@ -490,7 +490,9 @@ test('crea, asigna, edita y desactiva una marca opcional', async ({ page }) => {
   const brand = page.getByRole('combobox', { name: 'Marca (opcional)' });
   await brand.selectOption({ label: 'Sello de prueba' });
   await page.getByRole('button', { name: 'Crear borrador' }).click();
-  await expect(page.getByRole('heading', { name: 'Prenda con marca de prueba' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Editar producto', exact: true })).toBeVisible();
+  await expect(page.getByLabel('Nombre', { exact: true })).toHaveValue('Prenda con marca de prueba');
+  await expect(brand.locator('option:checked')).toHaveText('Sello de prueba');
   const draftUrl = page.url();
 
   await page.goto('/productos/marcas');

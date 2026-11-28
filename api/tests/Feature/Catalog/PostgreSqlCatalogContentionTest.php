@@ -164,9 +164,29 @@ class PostgreSqlCatalogContentionTest extends TestCase
         $late = ['Idempotency-Key' => (string) Str::uuid()];
         $close = ['POST', $append[1].'/close', [], $late];
         $append[3] = $late;
-        $results = $this->race('products', $product->id, $close, $append);
-        $this->assertSame([200, 409], array_column($results, 'status'));
-        $this->assertSame($images->pluck('id')->all(), $product->images()->pluck('id')->all());
+        [$closed, $uploaded] = $this->race('products', $product->id, $close, $append);
+        $this->assertSame(200, $closed['status']);
+        $this->assertContains($uploaded['status'], [201, 409]);
+
+        // Closing a committed upload preserves it; closing first rejects the pending append.
+        $final = $product->images()->get();
+        $expectedIds = $images->pluck('id')->all();
+        if ($uploaded['status'] === 201) {
+            $this->assertCount(3, $final);
+            $last = $final->last();
+            $expectedIds[] = $last->id;
+            $paths[] = $last->path;
+            $paths[] = str_replace('.webp', '-thumb.webp', $last->path);
+            $this->assertSame($closed['body'], $uploaded['body']);
+        } else {
+            $this->assertDatabaseHas('product_image_uploads', [
+                'product_id' => $product->id, 'upload_key' => $late['Idempotency-Key'], 'payload_hash' => 'closed',
+            ]);
+        }
+        $this->assertSame($expectedIds, $final->pluck('id')->all());
+        $this->assertSame($expectedIds, array_column($closed['body']['data']['images'], 'id'));
+        $this->assertSame(range(0, count($expectedIds) - 1), $final->pluck('position')->all());
+        $this->assertDatabaseCount('product_image_uploads', 2);
         $this->assertEqualsCanonicalizing($paths, $disk->allFiles());
     }
 

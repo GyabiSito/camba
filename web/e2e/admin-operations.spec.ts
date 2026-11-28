@@ -1,4 +1,5 @@
 import { expect, Page, test } from '@playwright/test';
+import type { AuditEntry } from '../projects/admin/src/app/features/settings/data-access/settings-api';
 
 const reference = '83e8d374-c5a2-4a2d-9935-1fe488715b42';
 const createdAt = '2026-10-20T15:00:00.000Z';
@@ -318,9 +319,6 @@ test('a verified administrator can record settings and pickup progress through L
   await expect(page.getByRole('heading', { name: 'Ingresar a administración' })).toBeVisible();
   await page.getByLabel('Correo electrónico').fill('a11y-admin@camba.test');
   await page.getByLabel('Contraseña').fill('Camba-test-only-2026');
-  const session = page.waitForResponse(
-    (response) => response.url().endsWith('/api/v1/admin/session') && response.ok(),
-  ).then(response => response.json());
   await page.getByRole('button', { name: 'Ingresar' }).click();
   await expect(page.getByRole('heading', { name: 'Configuración', exact: true })).toBeVisible();
   await expect(page.getByRole('checkbox', { name: 'Recordar un pago pendiente' })).toHaveCount(0);
@@ -342,11 +340,19 @@ test('a verified administrator can record settings and pickup progress through L
     expect(info.ok()).toBeTruthy();
     expect(await info.json()).toMatchObject({ data: { support_email: null, support_phone: null } });
 
-    const { data: operator } = await session;
+    const history = page.waitForResponse(
+      (response) => response.url().includes('/api/v1/admin/settings/history') && response.ok(),
+    );
     await page.getByRole('link', { name: 'Historial de cambios' }).click();
-    await page.getByText(`Usuario ${operator.id}`).click();
-    await expect(page.getByText('Teléfono de contacto')).toBeVisible();
-    await expect(page.getByText('099 121 242', { exact: true })).toBeVisible();
+    const { data: [change] } = await (await history).json() as { data: AuditEntry[] };
+    expect(change).toMatchObject({
+      actor_admin_id: expect.any(Number),
+      after: { support_email: 'consultas-internas@camba.test', support_phone: '099 121 242' },
+    });
+    const entry = page.getByRole('list', { name: 'Cambios guardados' }).getByRole('listitem').first();
+    await entry.getByText(`Admin ${change.actor_admin_id}`, { exact: true }).click();
+    await expect(entry.getByText('Teléfono de contacto')).toBeVisible();
+    await expect(entry.getByText('099 121 242', { exact: true })).toBeVisible();
   } finally {
     // Transactional-mail specs use the same isolated API and its original support address.
     await page.goto('/configuracion');
