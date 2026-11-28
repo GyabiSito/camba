@@ -16,8 +16,8 @@ async function register(page: Page, email: string, name = 'Cuenta de prueba') {
   await page.getByLabel('Confirmá la contraseña').fill(password);
   const result = page.waitForResponse((response) => response.url().endsWith('/auth/register'));
   await page.getByRole('button', { name: 'Registrarme' }).click();
-  expect((await result).status()).toBe(201);
-  await expect(page.getByRole('status')).toContainText('Cuenta creada.');
+  expect((await result).status()).toBe(202);
+  await expect(page.getByRole('status')).toContainText('Solicitud recibida.');
 }
 
 async function login(page: Page, email: string, secret: string) {
@@ -59,18 +59,20 @@ async function deliveredLink(
   return { id, link };
 }
 
-test('registration shows an unverified account and a legacy reset link offers recovery', async ({ page }) => {
+test('registration uses neutral messaging and an unverified buyer can request another link', async ({ page }) => {
   const email = 'registro@camba.test';
   await register(page, email);
+  const message = await page.getByRole('status').textContent();
+  await register(page, email);
+  await expect(page.getByRole('status')).toHaveText(message!);
 
-  expect(await login(page, email, password)).toBe(204);
+  expect(await login(page, email, password)).toBe(422);
+  await page.getByRole('button', { name: 'Pedir otro enlace de verificación' }).click();
   await expect(page.getByRole('heading', { name: 'Verificá tu correo' })).toBeVisible();
-  await page.getByRole('button', { name: 'Pedir otro enlace' }).click();
-  await expect(page.getByText('Solicitamos otro enlace.', { exact: false })).toBeVisible();
-  await page.getByRole('button', { name: 'Comprobar verificación' }).click();
-  await expect(page.getByText('Todavía no figura verificado.', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Solicitar verificación' }).click();
+  await expect(page.getByRole('status')).toContainText('Si el correo está pendiente de verificación');
 
-  await page.getByRole('button', { name: 'Cerrar sesión' }).click();
+  await page.getByRole('button', { name: 'Volver al ingreso' }).click();
   await page.getByRole('button', { name: 'Olvidé mi contraseña' }).click();
   await page.getByLabel('Correo electrónico').fill(email);
   await page.getByRole('button', { name: 'Solicitar enlace' }).click();
@@ -90,14 +92,13 @@ test('a resent Mailpit link verifies the buyer account', async ({ baseURL, brows
   const email = `verify-${randomUUID()}@camba.test`;
   await register(page, email);
   const first = await deliveredLink(request, baseURL!, email, '/email/verify/');
-  expect(await login(page, email, password)).toBe(204);
-  const notice = page.getByRole('heading', { name: 'Verificá tu correo' });
-  await expect(notice).toBeVisible();
+  expect(await login(page, email, password)).toBe(422);
+  await page.getByRole('button', { name: 'Pedir otro enlace de verificación' }).click();
   const resend = page.waitForResponse((response) =>
-    response.url().endsWith('/auth/email/verification-notification'),
+    response.url().endsWith('/auth/email/request-verification'),
   );
-  await page.getByRole('button', { name: 'Pedir otro enlace' }).click();
-  expect((await resend).status()).toBe(204);
+  await page.getByRole('button', { name: 'Solicitar verificación' }).click();
+  expect((await resend).status()).toBe(202);
   const { link } = await deliveredLink(request, baseURL!, email, '/email/verify/', first.id);
 
   const account = baseURL + '/cuenta?verificacion=';
@@ -120,10 +121,9 @@ test('a resent Mailpit link verifies the buyer account', async ({ baseURL, brows
   await page.goto(link);
   await expect(page).toHaveURL(account + 'confirmada');
   await expect(page.getByText(confirmation, { exact: true })).toBeVisible();
-  await expect(notice).toBeHidden();
+  expect(await login(page, email, password)).toBe(204);
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Datos personales' })).toBeVisible();
-  await expect(notice).toBeHidden();
 });
 
 test('a delivered Mailpit reset link replaces the buyer password in a new session', async ({ baseURL, browser, page, request }) => {
@@ -132,6 +132,8 @@ test('a delivered Mailpit reset link replaces the buyer password in a new sessio
   const newPassword = 'Camba-new-account-test-2026';
   await register(page, email);
   const registration = await deliveredLink(request, baseURL!, email, '/email/verify/');
+  const verified = await request.get(registration.link, { headers: { Accept: 'application/json' }, maxRedirects: 0 });
+  expect(verified.status()).toBe(204);
   await page.getByRole('button', { name: 'Olvidé mi contraseña' }).click();
   await page.getByLabel('Correo electrónico').fill(email);
   const forgot = page.waitForResponse((response) => response.url().endsWith('/auth/forgot-password'));

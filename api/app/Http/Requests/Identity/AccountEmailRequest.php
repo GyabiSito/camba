@@ -2,7 +2,7 @@
 
 namespace App\Http\Requests\Identity;
 
-class RequestPasswordReset extends LoginRequest
+class AccountEmailRequest extends LoginRequest
 {
     public function rules(): array
     {

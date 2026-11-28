@@ -13,7 +13,6 @@ class RegisterBuyerRequest extends LoginRequest
         return [
             ...$rules,
             'name' => ['required', 'string', 'max:120'],
-            'email' => [...$rules['email'], 'unique:users,email'],
             'password' => [...PasswordRules::replacement(), 'confirmed'],
             'role' => ['missing'],
         ];

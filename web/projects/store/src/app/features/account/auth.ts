@@ -9,7 +9,7 @@ import { firstValueFrom } from 'rxjs';
 import { AccountApi } from './index';
 import type { AccountReturn } from './account-return';
 
-type AuthMode = 'login' | 'register' | 'forgot';
+type AuthMode = 'login' | 'register' | 'forgot' | 'verify';
 
 @Component({
   selector: 'camba-shopper-auth',
@@ -53,7 +53,7 @@ type AuthMode = 'login' | 'register' | 'forgot';
               />
             </label>
             @if (fieldError('email'); as validation) { <p id="auth-email-error" class="field-error">{{ validation }}</p> }
-            @if (mode() !== 'forgot') {
+            @if (mode() === 'login' || mode() === 'register') {
               <label class="field"
                 >Contraseña
                 <input
@@ -95,6 +95,9 @@ type AuthMode = 'login' | 'register' | 'forgot';
               @if (mode() === 'login') {
                 <button class="button button--quiet" type="button" (click)="switchTo('forgot')">
                   Olvidé mi contraseña
+                </button>
+                <button class="button button--quiet" type="button" (click)="switchTo('verify')">
+                  Pedir otro enlace de verificación
                 </button>
               } @else if (recoveryPage) {
                 <a class="button button--quiet" routerLink="/cuenta">Volver al ingreso</a>
@@ -148,6 +151,7 @@ export class ShopperAuth {
     login: 'Ingresá a tu cuenta',
     register: 'Creá tu cuenta',
     forgot: 'Recuperá tu contraseña',
+    verify: 'Verificá tu correo',
   };
   protected readonly introductions = computed(() => ({
     login: this.returnTo()
@@ -155,11 +159,13 @@ export class ShopperAuth {
       : 'Ingresá para gestionar tus datos, direcciones y compras. Si tu sesión venció, podés volver a iniciar sesión.',
     register: 'Creá una cuenta para comprar y consultar tus pedidos.',
     forgot: 'Indicá el correo que usaste para registrarte.',
+    verify: 'Ingresá el correo que usaste al registrarte.',
   }));
   protected readonly labels = computed(() => ({
     login: this.returnTo() && this.returnTo()?.commands[0] !== '/checkout' ? 'Iniciar sesión' : 'Ingresar',
     register: 'Registrarme',
     forgot: 'Solicitar enlace',
+    verify: 'Solicitar verificación',
   }));
   protected readonly form = this.fb.nonNullable.group({
     name: ['', [Validators.maxLength(120)]],
@@ -172,7 +178,7 @@ export class ShopperAuth {
     if (!this.submitted()) return '';
     if (field === 'name' && this.mode() === 'register' && !this.form.controls.name.value.trim()) return 'Ingresá tu nombre.';
     if (field === 'email' && !this.form.controls.email.value.trim()) return 'Ingresá tu correo electrónico.';
-    if (field === 'password' && this.mode() !== 'forgot' && !this.form.controls.password.value) return 'Ingresá tu contraseña.';
+    if (field === 'password' && !this.form.controls.password.value) return 'Ingresá tu contraseña.';
     if (field === 'password' && this.mode() === 'register' && this.form.controls.password.value.length < 12) return 'Usá al menos 12 caracteres.';
     if (field === 'password_confirmation' && this.mode() === 'register') {
       if (!this.form.controls.password_confirmation.value) return 'Confirmá tu contraseña.';
@@ -211,24 +217,12 @@ export class ShopperAuth {
     this.busy.set(true);
     try {
       if (mode === 'register') {
-        const result = await firstValueFrom(
-          this.client.register({
-            name,
-            email,
-            password,
-            password_confirmation,
-          }),
-        );
+        await firstValueFrom(this.client.register({ name, email, password, password_confirmation }));
         this.switchTo('login');
         this.message.set(
-          this.returnTo()
-            ? 'Cuenta creada. Iniciá sesión para usar tu carrito.'
-            : result.meta.verification_queued
-            ? 'Cuenta creada. Revisá tu correo para verificarla e ingresá con tu nueva contraseña.'
-            : 'Cuenta creada, pero el correo no se pudo solicitar. Ingresá para pedir un enlace nuevo.',
+          'Solicitud recibida. Si corresponde verificar tu correo, vas a recibir un enlace. Si ya tenés cuenta, podés ingresar o recuperar tu contraseña.',
         );
-      }
-      if (mode === 'login' || (mode === 'register' && this.returnTo())) {
+      } else if (mode === 'login') {
         await firstValueFrom(this.client.login(email, password));
         this.form.reset();
         window.dispatchEvent(new Event(CART_CHANGED));
@@ -238,6 +232,9 @@ export class ShopperAuth {
         this.message.set(
           'Si existe una cuenta con ese correo, vas a recibir un enlace para restablecer la contraseña.',
         );
+      } else {
+        await firstValueFrom(this.client.resendSignupVerification(email));
+        this.message.set('Si el correo está pendiente de verificación, vas a recibir un enlace para confirmarlo.');
       }
     } catch (error) {
       this.error.set(apiMessage(error, 'No pudimos completar la solicitud. Probá de nuevo.'));

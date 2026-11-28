@@ -13,7 +13,10 @@ export class AccountApi {
   me() { return this.client.get<Data<Buyer>>(this.base + '/auth/me'); }
   login(email: string, password: string) { return this.client.post<void>(this.base + '/auth/login', { email, password }); }
   register(body: { name: string; email: string; password: string; password_confirmation: string }) {
-    return this.client.post<{ meta: { verification_queued: boolean } }>(this.base + '/auth/register', body);
+    return this.client.post<void>(this.base + '/auth/register', body);
+  }
+  resendSignupVerification(email: string) {
+    return this.client.post<void>(this.base + '/auth/email/request-verification', { email });
   }
   forgotPassword(email: string) { return this.client.post<void>(this.base + '/auth/forgot-password', { email }); }
   resetPassword(body: { password: string; password_confirmation: string; token: string }) {

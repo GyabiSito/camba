@@ -3,8 +3,8 @@
 namespace App\Http\Controllers\Identity;
 
 use App\Actions\Identity\ResetPasswordAction;
+use App\Http\Requests\Identity\AccountEmailRequest;
 use App\Http\Requests\Identity\ApplyPasswordReset;
-use App\Http\Requests\Identity\RequestPasswordReset;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Password;
@@ -12,7 +12,7 @@ use Throwable;
 
 class PasswordController
 {
-    public function requestLink(RequestPasswordReset $request): Response
+    public function requestLink(AccountEmailRequest $request): Response
     {
         try {
             Password::broker('users')->sendResetLink($request->validated());

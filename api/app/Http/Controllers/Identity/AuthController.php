@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Identity;
 
 use App\Actions\Cart\MergeGuestCart;
 use App\Actions\Identity\RegisterBuyerAction;
+use App\Http\Requests\Identity\AccountEmailRequest;
 use App\Http\Requests\Identity\LoginRequest;
 use App\Http\Requests\Identity\RegisterBuyerRequest;
 use App\Http\Resources\Identity\UserResource;
@@ -13,18 +14,23 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Timebox;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
 class AuthController
 {
-    public function register(RegisterBuyerRequest $request, RegisterBuyerAction $register): UserResource
-    {
-        $result = $register->execute($request->safe()->only(['name', 'email', 'password']));
+    private const PUBLIC_EMAIL_MINIMUM_MICROSECONDS = 300_000;
 
-        return (new UserResource($result['user']))->additional([
-            'meta' => ['verification_queued' => $result['verification_queued']],
-        ]);
+    public function register(RegisterBuyerRequest $request, RegisterBuyerAction $register): Response
+    {
+        (new Timebox)->call(
+            fn () => $register->execute($request->safe()->only(['name', 'email', 'password'])),
+            self::PUBLIC_EMAIL_MINIMUM_MICROSECONDS,
+        );
+
+        return response()->noContent(202)->header('Cache-Control', 'no-store');
     }
 
     public function login(LoginRequest $request, MergeGuestCart $mergeCart): Response
@@ -34,6 +40,9 @@ class AuthController
 
         // Laravel checks credentials before the callback and rotates the session afterwards.
         if (! $guard->attemptWhen($request->validated(), function (User $user) use ($mergeCart, $guestSessionId): bool {
+            if ($user->requires_verified_email && ! $user->hasVerifiedEmail()) {
+                return false;
+            }
             if ($guestSessionId !== null) {
                 $mergeCart->execute($guestSessionId, $user->id);
             }
@@ -76,6 +85,21 @@ class AuthController
         }
 
         return response()->noContent();
+    }
+
+    public function requestVerification(AccountEmailRequest $request): Response
+    {
+        (new Timebox)->call(function () use ($request): void {
+            $buyer = User::query()->buyers()->where('email', $request->validated('email'))
+                ->whereNull('email_verified_at')->first();
+            try {
+                $buyer?->sendEmailVerificationNotification();
+            } catch (Throwable $exception) {
+                Log::warning('Email verification dispatch failed.', ['exception_type' => $exception::class]);
+            }
+        }, self::PUBLIC_EMAIL_MINIMUM_MICROSECONDS);
+
+        return response()->noContent(202)->header('Cache-Control', 'no-store');
     }
 
     public function verify(string $id, string $hash): Response

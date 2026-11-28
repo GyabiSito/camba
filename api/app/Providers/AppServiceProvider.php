@@ -74,6 +74,15 @@ class AppServiceProvider extends ServiceProvider
         });
 
         RateLimiter::for('register', fn (Request $request) => Limit::perMinute(5)->by($request->ip()));
+        RateLimiter::for('verification-request', function (Request $request): array {
+            $email = $request->input('email');
+            $email = is_string($email) && strlen($email) <= 254 ? Str::lower(trim($email)) : '';
+
+            return [
+                Limit::perMinute(5)->by('ip:'.$request->ip()),
+                Limit::perMinutes(15, 1)->by('email:'.hash_hmac('sha256', $email, config('app.key'))),
+            ];
+        });
         RateLimiter::for('store-contact', fn (Request $request) => Limit::perMinute(5)->by($request->ip()));
         RateLimiter::for('withdrawal', function (Request $request): array {
             $email = $request->input('email');

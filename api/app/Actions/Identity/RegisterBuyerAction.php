@@ -5,25 +5,25 @@ namespace App\Actions\Identity;
 use App\Models\CommerceNotice;
 use App\Models\User;
 use Illuminate\Auth\Events\Registered;
-use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 use Throwable;
 
 class RegisterBuyerAction
 {
     /**
      * @param  array{name: string, email: string, password: string}  $data
-     * @return array{user: User, verification_queued: bool}
      */
-    public function execute(array $data): array
+    public function execute(array $data): void
     {
-        $user = DB::transaction(function () use ($data): User {
-            try {
-                $user = User::create($data);
-            } catch (UniqueConstraintViolationException) {
-                throw ValidationException::withMessages(['email' => 'Ya existe una cuenta con ese correo.']);
+        $user = DB::transaction(function () use ($data): ?User {
+            $user = User::query()->createOrFirst(['email' => $data['email']], [
+                'name' => $data['name'],
+                'password' => $data['password'],
+            ]);
+            if (! $user->wasRecentlyCreated) {
+                return null;
             }
+            $user->forceFill(['requires_verified_email' => true])->save();
 
             // The existing scheduler queues the welcome only after this transaction commits.
             CommerceNotice::query()->createOrFirst(['dedup_key' => 'mail:buyer_welcome:user:'.$user->id], [
@@ -39,14 +39,12 @@ class RegisterBuyerAction
             return $user;
         }, 3);
 
-        $queued = true;
-        try {
-            event(new Registered($user));
-        } catch (Throwable $exception) {
-            report($exception);
-            $queued = false;
+        if ($user !== null) {
+            try {
+                event(new Registered($user));
+            } catch (Throwable $exception) {
+                report($exception);
+            }
         }
-
-        return ['user' => $user->refresh(), 'verification_queued' => $queued];
     }
 }

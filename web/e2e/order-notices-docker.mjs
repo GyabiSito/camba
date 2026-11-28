@@ -87,7 +87,7 @@ async function createAndDeliver(seller) {
 
   const customer = await browserPage(store + '/cuenta');
   const registration = await mutate(customer, '/api/v1/auth/register', { name: buyerName, email: buyer, password, password_confirmation: password });
-  assert.equal(registration.status(), 201);
+  assert.equal(registration.status(), 202);
   const verify = (await received(buyer, 'Verificá tu correo')).Text.match(/https?:\/\/[^\s<>]+/)?.[0];
   assert(verify?.startsWith(store + '/email/verify/'));
   assert.equal((await customer.request.get(verify, { headers: { Accept: 'application/json' } })).status(), 204);

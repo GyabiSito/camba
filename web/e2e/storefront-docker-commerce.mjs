@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { chromium, expect } from '@playwright/test';
@@ -56,6 +57,29 @@ async function login(page, email) {
   const response = responseFor(page, '/api/v1/auth/login', 'POST');
   await page.getByRole('button', { name: 'Ingresar', exact: true }).click();
   assert.equal((await response).status(), 204);
+}
+
+async function verifyNewBuyer(page, email) {
+  const binding = execFileSync('docker', ['port', 'camba-demo-pg-mailpit-1', '8025/tcp'], { encoding: 'utf8' }).trim();
+  assert.match(binding, /^127\.0\.0\.1:[1-9]\d{0,4}$/);
+  const mailpit = 'http://' + binding;
+  let link;
+  await expect.poll(async () => {
+    const inbox = await page.request.get(mailpit + '/api/v1/messages', { maxRedirects: 0 });
+    assert(inbox.ok());
+    const { messages } = await inbox.json();
+    for (const message of messages.filter(item => item.To.some(({ Address }) => Address === email))) {
+      const body = await page.request.get(mailpit + '/view/' + encodeURIComponent(message.ID) + '.txt', { maxRedirects: 0 });
+      assert(body.ok());
+      link = (await body.text()).match(/https?:\/\/[^\s<>]+/g)?.find(value => new URL(value).pathname.startsWith('/email/verify/'));
+      if (link) return true;
+    }
+    return false;
+  }, { timeout: 20_000, message: 'Mailpit delivery to the QA buyer' }).toBe(true);
+  assert(link);
+  assert.equal(new URL(link).origin, store);
+  const verified = await page.request.get(link, { headers: { Accept: 'application/json' }, maxRedirects: 0 });
+  assert.equal(verified.status(), 204);
 }
 async function image(img) {
   await img.scrollIntoViewIfNeeded();
@@ -188,11 +212,11 @@ try {
     await buyer.getByLabel('Confirmá la contraseña', { exact: true }).fill(password);
     const registered = responseFor(buyer, '/api/v1/auth/register', 'POST');
     await buyer.getByRole('button', { name: 'Registrarme', exact: true }).click();
-    assert.equal((await registered).status(), 201);
+    assert.equal((await registered).status(), 202);
+    await verifyNewBuyer(buyer, state.email);
     state.registered = true; await save();
-    await expect(buyer.getByRole('button', { name: 'Ingresar', exact: true })).toBeVisible();
-    await login(buyer, state.email);
-  } else { await login(buyer, state.email); }
+  }
+  await login(buyer, state.email);
   await expect(buyer.getByRole('heading', { name: 'Datos personales' })).toBeVisible();
   const me = (await read(buyer, '/api/v1/auth/me')).data;
   assert.equal(me.email, state.email); assert.equal(me.role, 'buyer');

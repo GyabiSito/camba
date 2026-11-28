@@ -33,7 +33,7 @@ async function signInBuyer(page: Page, scenario: string) {
   await expect(page.getByRole('button', { name: 'Cerrar sesión' })).toBeVisible();
 }
 
-test('a guest registers from a product, returns to it and can place an order', async ({ page }, info) => {
+test('a guest can register from a product and a verified buyer returns to place an order', async ({ page }, info) => {
   // Simulate previously available configuration so the actual 503 tests recovery on the same order.
   await page.route('**/api/v1/store-info', route =>
     route.fulfill({ json: { data: { checkout_pro_available: true } } }),
@@ -49,6 +49,11 @@ test('a guest registers from a product, returns to it and can place an order', a
   await page.getByLabel('Contraseña', { exact: true }).fill('Camba-test-only-2026');
   await page.getByLabel('Confirmá la contraseña').fill('Camba-test-only-2026');
   await page.getByRole('button', { name: 'Registrarme' }).click();
+  await expect(page.getByRole('status')).toContainText('Solicitud recibida.');
+  await expect(page).toHaveURL(/\/cuenta\?volver=producto&producto=remera-lisa$/);
+  await page.getByLabel('Correo electrónico').fill('buyer-product-checkout@camba.test');
+  await page.getByLabel('Contraseña', { exact: true }).fill('Camba-test-only-2026');
+  await page.getByRole('button', { name: 'Iniciar sesión' }).click();
   await expect(page).toHaveURL(/\/producto\/remera-lisa$/, { timeout: 15_000 });
   await addToCart(page, 'remera-lisa');
   await page.goto('/carrito');

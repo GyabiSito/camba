@@ -19,7 +19,6 @@ const browser = await chromium.launch();
 const contexts = await Promise.all(accounts.map(() => browser.newContext({ baseURL: store })));
 const pages = await Promise.all(contexts.map((context) => context.newPage()));
 const traffic = [];
-const registrationQueue = [];
 const external = [];
 for (const page of pages) {
   page.on('request', (request) => {
@@ -103,37 +102,30 @@ try {
   await mkdir(output, { recursive: true });
   for (let i = 0; i < pages.length; i++) {
     const page = pages[i];
-    registered[i] = await scenario(`account ${i + 1}: UI registration, login, unverified before email`, async () => {
+    registered[i] = await scenario(`account ${i + 1}: UI registration and login denied before email verification`, async () => {
       await page.goto('/cuenta');
       await page.getByRole('button', { name: 'Crear cuenta', exact: true }).click();
       await page.getByLabel('Nombre completo').fill(`QA account ${i + 1}`);
       await page.getByLabel('Correo electrónico').fill(accounts[i]);
       await page.getByLabel('Contraseña', { exact: true }).fill(password);
       await page.getByLabel('Confirmá la contraseña').fill(password);
-      const registered = await submit(page, 'Registrarme', '/auth/register', 201);
-      registrationQueue.push((await registered.json()).meta?.verification_queued);
-      await expect(page.getByRole('status')).toContainText('Cuenta creada.');
-      await login(page, accounts[i]);
-      await expect(page.getByRole('heading', { name: 'Verificá tu correo' })).toBeVisible();
-      assert.equal((await api(page, '/auth/me')).body.data.email_verified, false);
-      await page.getByRole('button', { name: 'Comprobar verificación' }).click();
-      await expect(page.getByText('Todavía no figura verificado.', { exact: false })).toBeVisible();
+      await submit(page, 'Registrarme', '/auth/register', 202);
+      await expect(page.getByRole('status')).toContainText('Solicitud recibida.');
+      await login(page, accounts[i], password, 422);
+      assert.equal((await api(page, '/auth/me')).status, 401);
     });
     if (!registered[i]) continue;
     await scenario(`account ${i + 1}: delivered Mailpit verification and reload`, async () => {
       let delivery = await deliveredLink(contexts[i], accounts[i], '/email/verify/');
       if (i === 0) {
-        await submit(page, 'Pedir otro enlace', '/auth/email/verification-notification', 204);
+        await page.getByRole('button', { name: 'Pedir otro enlace de verificación', exact: true }).click();
+        await submit(page, 'Solicitar verificación', '/auth/email/request-verification', 202);
         delivery = await deliveredLink(contexts[i], accounts[i], '/email/verify/', delivery.id);
+        await page.getByRole('button', { name: 'Volver al ingreso', exact: true }).click();
       }
-      const tab = await contexts[i].newPage();
-      try {
-        const response = tab.waitForResponse((r) => r.url() === delivery.link);
-        await tab.evaluate((link) => window.location.assign(link), delivery.link);
-        assert.equal((await response).status(), 204, 'Delivered verification request');
-      } finally { await tab.close(); }
-      await page.getByRole('button', { name: 'Comprobar verificación' }).click();
-      await expect(page.getByText('Correo verificado.', { exact: true })).toBeVisible();
+      await page.goto(delivery.link);
+      await expect(page.getByText('Tu cuenta ha sido verificada', { exact: true })).toBeVisible();
+      await login(page, accounts[i]);
       await page.reload();
       await expect(page.getByRole('heading', { name: 'Datos personales' })).toBeVisible();
       await expect(page.getByRole('heading', { name: 'Verificá tu correo' })).toBeHidden();
@@ -223,7 +215,7 @@ try {
   }
   assert.deepEqual(external, [], 'Store journeys must not issue external requests');
 } finally {
-  await writeFile(output + '/results.json', JSON.stringify({ store, mailpit, results, registrationQueue, traffic, external }, null, 2));
+  await writeFile(output + '/results.json', JSON.stringify({ store, mailpit, results, traffic, external }, null, 2));
   await browser.close();
 }
 if (results.some(({ status }) => status === 'failed')) process.exitCode = 1;

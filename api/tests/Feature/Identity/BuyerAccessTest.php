@@ -39,9 +39,7 @@ class BuyerAccessTest extends TestCase
         $this->withHeader('Origin', 'http://localhost');
 
         $this->postJson('/api/v1/auth/register', $this->registration())
-            ->assertCreated()
-            ->assertJsonPath('data.email', 'buyer@example.test')
-            ->assertJsonMissingPath('data.password');
+            ->assertNoContent(202)->assertHeader('Cache-Control', 'no-store, private');
 
         $buyer = User::query()->sole();
         $this->assertSame('buyer', $buyer->role);
@@ -49,9 +47,24 @@ class BuyerAccessTest extends TestCase
         $this->assertTrue(Hash::check('testing-only-passphrase', $buyer->password));
         Notification::assertSentTo($buyer, QueuedVerifyEmail::class);
 
-        $this->postJson('/api/v1/auth/register', $this->registration())
-            ->assertUnprocessable()->assertJsonValidationErrors('email');
+        $this->postJson('/api/v1/auth/register', array_replace($this->registration(), [
+            'name' => 'Otro nombre',
+            'password' => 'another-test-passphrase',
+            'password_confirmation' => 'another-test-passphrase',
+        ]))->assertNoContent(202)->assertHeader('Cache-Control', 'no-store, private');
         $this->assertDatabaseCount('users', 1);
+        $this->assertSame($buyer->getAttributes(), $buyer->fresh()->getAttributes());
+        Notification::assertSentToTimes($buyer, QueuedVerifyEmail::class, 1);
+
+        $credentials = ['email' => $buyer->email, 'password' => 'testing-only-passphrase'];
+        $this->postJson('/api/v1/auth/login', $credentials)
+            ->assertUnprocessable()->assertJsonPath('errors.email.0', 'El correo o la contraseña no son correctos.');
+        $this->getJson('/api/v1/auth/me')->assertUnauthorized();
+        $this->getJson(URL::temporarySignedRoute('verification.verify', now()->addMinutes(5), [
+            'id' => $buyer->id,
+            'hash' => sha1($buyer->email),
+        ]))->assertNoContent();
+        $this->postJson('/api/v1/auth/login', $credentials)->assertNoContent();
     }
 
     public function test_public_registration_rejects_a_role(): void
@@ -78,18 +91,21 @@ class BuyerAccessTest extends TestCase
         Queue::shouldReceive('connection')->once()->andThrow(new RuntimeException('Test queue unavailable'));
         $this->withHeader('Origin', 'http://localhost');
 
-        $this->postJson('/api/v1/auth/register', $this->registration())
-            ->assertCreated()->assertJsonPath('meta.verification_queued', false);
+        $this->postJson('/api/v1/auth/register', $this->registration())->assertNoContent(202);
         $buyer = User::query()->sole();
         $this->assertFalse($buyer->hasVerifiedEmail());
 
         Notification::fake();
         $this->postJson('/api/v1/auth/email/verification-notification')->assertUnauthorized();
-        $this->postJson('/api/v1/auth/login', ['email' => $buyer->email, 'password' => 'testing-only-passphrase'])
-            ->assertNoContent();
-        $this->postJson('/api/v1/auth/email/verification-notification')->assertNoContent();
+        $this->postJson('/api/v1/auth/email/request-verification', ['email' => ' BUYER@example.test '])->assertNoContent(202);
+        $this->postJson('/api/v1/auth/email/request-verification', ['email' => $buyer->email])->assertTooManyRequests();
+        $verified = User::factory()->create();
+        foreach ([$verified->email, 'missing@example.test'] as $email) {
+            $this->postJson('/api/v1/auth/email/request-verification', ['email' => $email])->assertNoContent(202);
+        }
         Notification::assertSentToTimes($buyer, QueuedVerifyEmail::class, 1);
-        $this->assertDatabaseCount('users', 1);
+        Notification::assertCount(1);
+        $this->assertDatabaseCount('users', 2);
     }
 
     public function test_registration_cannot_create_an_account_without_a_first_party_session(): void
@@ -110,6 +126,7 @@ class BuyerAccessTest extends TestCase
 
         $this->withHeader('Origin', 'http://localhost')
             ->postJson('/api/v1/auth/register', $this->registration())->assertStatus(419);
+        $this->postJson('/api/v1/auth/email/request-verification', ['email' => 'buyer@example.test'])->assertStatus(419);
 
         $this->assertDatabaseCount('users', 0);
         Notification::assertNothingSent();
@@ -160,11 +177,11 @@ class BuyerAccessTest extends TestCase
         $this->freezeTime();
         $this->withHeader('Origin', 'http://localhost')
             ->postJson('/api/v1/auth/register', array_replace($this->registration(), ['name' => "Ana D'Ávila <b>"]))
-            ->assertCreated();
+            ->assertNoContent(202);
         $buyer = User::query()->sole();
         $this->assertFalse($buyer->hasVerifiedEmail());
-        $this->postJson('/api/v1/auth/register', $this->registration())->assertUnprocessable()->assertJsonValidationErrors('email');
-        $this->actingAs($buyer, 'web')->postJson('/api/v1/auth/email/verification-notification')->assertNoContent();
+        $this->postJson('/api/v1/auth/register', $this->registration())->assertNoContent(202);
+        $this->postJson('/api/v1/auth/email/request-verification', ['email' => $buyer->email])->assertNoContent(202);
         Notification::assertSentToTimes($buyer, QueuedVerifyEmail::class, 2);
         $notices = CommerceNotice::query()->where('kind', 'buyer_welcome');
         $this->assertSame(1, $notices->count());
@@ -245,7 +262,7 @@ class BuyerAccessTest extends TestCase
             Event::forget($creating);
         }
 
-        $this->postJson('/api/v1/auth/register', $this->registration())->assertCreated();
+        $this->postJson('/api/v1/auth/register', $this->registration())->assertNoContent(202);
         $buyer = User::query()->sole();
         $notice = CommerceNotice::query()->where('kind', CommerceNotice::BUYER_WELCOME)->sole();
         $buyer->update(['email' => 'changed@example.test']);
@@ -258,7 +275,7 @@ class BuyerAccessTest extends TestCase
 
     public function test_first_party_buyer_can_log_in_read_session_and_log_out(): void
     {
-        $buyer = User::factory()->create(['email' => 'buyer@example.test']);
+        $buyer = User::factory()->unverified()->create(['email' => 'buyer@example.test']);
         $this->withHeader('Origin', 'http://localhost');
 
         $this->getJson('/api/v1/auth/me')->assertUnauthorized();
