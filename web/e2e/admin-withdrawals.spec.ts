@@ -136,15 +136,17 @@ test('the dashboard count matches the received inbox and refreshes after opening
 
 test('matches full receipts and order references beyond the first page and separates empty results', async ({ page }) => {
   await mockApi(page);
-  await page.goto(inbox);
-  await page.getByLabel('Estado', { exact: true }).selectOption('closed');
-  await expect(page.getByRole('link', { name: 'Abrir solicitud' })).toHaveCount(1);
-  await expect(page.getByText(closed.reference, { exact: true })).toBeVisible();
+  const openCases = page.getByRole('link', { name: 'Abrir solicitud' });
+  const closedReceipt = page.getByText(closed.reference, { exact: true });
   for (const term of [closed.reference, closed.order_reference, 'inexistente']) {
+    await page.goto(inbox);
+    await expect(openCases).toHaveCount(2);
+    await expect(closedReceipt).toHaveCount(0);
     await page.getByLabel('Buscar solicitudes').fill(term);
     await page.getByRole('button', { name: 'Buscar', exact: true }).click();
+    await expect(page).toHaveURL(url => url.searchParams.get('q') === term);
     if (term === 'inexistente') await expect(page.getByText('No encontramos solicitudes con esos filtros.')).toBeVisible();
-    else await expect(page.getByText(closed.reference, { exact: true })).toBeVisible();
+    else await expect(closedReceipt).toBeVisible();
   }
 });
 
