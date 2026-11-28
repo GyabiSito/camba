@@ -295,6 +295,12 @@ class OrderCheckoutTest extends TestCase
             'created_date' => now()->toISOString(), 'last_updated_date' => now()->toISOString(), 'checkout_url' => $checkoutUrl,
         ], 201)]);
         $this->postJson(self::ORDERS."/$reference/payments", [], ['Idempotency-Key' => (string) Str::uuid()])
+            ->assertConflict();
+        $this->assertSame(10, $product->fresh()->stock);
+        Http::assertNothingSent();
+
+        $settings->forceFill(['values' => $threshold])->save();
+        $this->postJson(self::ORDERS."/$reference/payments", [], ['Idempotency-Key' => (string) Str::uuid()])
             ->assertCreated()->assertJsonPath('data.checkout_url', $checkoutUrl);
         Http::assertSentCount(1);
         Http::assertSent(fn ($request) => $request->url() === $endpoint && $request['total_amount'] === '2500.00'

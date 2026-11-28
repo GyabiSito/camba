@@ -21,16 +21,16 @@ class OrderResource extends JsonResource
             'total_cents' => $this->total_cents,
             'shipping_method' => $this->shipping_method,
             'fulfilment_status' => $this->fulfilment_status ?? 'unstarted',
-            'reservation_expires_at' => $this->reservation_expires_at->toISOString(),
+            'reservation_expires_at' => $this->reservation_expires_at?->toISOString(),
             'created_at' => $this->created_at->toISOString(),
         ];
 
         return $this->relationLoaded('items') ? [
             ...$summary,
             'terms_version' => $this->terms_version,
-            'checkout_retryable' => $this->when($this->checkout_managed && $this->status === OrderStatus::PaymentExpired
+            'checkout_restartable' => $this->when($this->checkout_managed && $this->status === OrderStatus::PaymentExpired
                 && $this->paid_at === null && $this->stock_released_at !== null,
-                fn () => $this->canReplaceCheckoutAttempt($this->payment?->attempts()->latest('id')->first())),
+                fn () => $this->checkoutCanRestart($this->payment?->attempts()->latest('id')->first())),
             'checkout_cancelable' => $this->when($this->checkout_managed && $this->status === OrderStatus::PendingPayment,
                 function (): bool {
                     $attempt = $this->payment?->attempts()->latest('id')->first();

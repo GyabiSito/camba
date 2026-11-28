@@ -77,14 +77,14 @@
                           [name]="'quantity-' + item.product_id"
                           [ngModel]="quantities()[item.product_id]"
                           (ngModelChange)="setQuantity(item.product_id, $event)"
-                          [disabled]="action() !== null || paymentBusy()"
+                          [disabled]="action() !== null"
                         />
                       </label>
                       <button
                         type="submit"
                         class="button button--quiet"
                         [disabled]="
-                          action() !== null || paymentBusy() || quantities()[item.product_id] === item.quantity
+                          action() !== null || quantities()[item.product_id] === item.quantity
                         "
                       >
                         Actualizar
@@ -93,7 +93,7 @@
                     <button
                       type="button"
                       class="button button--quiet"
-                      [disabled]="action() !== null || paymentBusy()"
+                      [disabled]="action() !== null"
                       [attr.aria-label]="
                         'Quitar ' + (item.product?.name ?? 'producto no disponible')
                       "
@@ -142,23 +142,16 @@
               </p>
             </section>
           }
-          @if (checkout(); as payment) {
-            @if (payment.state === 'ready') {
-              <p class="muted small">Tu reserva está vigente. Podés volver al mismo pago.</p>
-              <div class="actions">
-                <button class="button" type="button" [disabled]="paymentBusy() || action() !== null || unsaved()" (click)="resumePayment(payment)">
-                  Continuar pago
-                </button>
-              </div>
-            } @else {
-              <p class="muted small">Estamos verificando el pago. Esperá la confirmación antes de volver a pagar.</p>
-              <div class="actions">
-                <button class="button" type="button" [disabled]="paymentBusy() || action() !== null" (click)="checkPayment(payment)">
-                  Consultar estado
-                </button>
-              </div>
-            }
-          } @else if (!hasUnavailable() && !unsaved() && action() === null) {
+        } @else {
+          <h2 id="cart-summary-title">¿Ya hiciste un pedido?</h2>
+        }
+        @if (checkout(); as payment) {
+          <p class="muted small">Tenés un pago abierto o en verificación.</p>
+          <div class="actions">
+            <a class="button" [routerLink]="['/pedidos', payment.reference]">Revisar pago</a>
+          </div>
+        } @else if (items().length) {
+          @if (!hasUnavailable() && !unsaved() && action() === null) {
             @if (!freeDeliveryMinimum()) {
               <p class="muted small">Vas a ver el costo de entrega antes de confirmar.</p>
             }
@@ -176,10 +169,6 @@
               }}
             </p>
           }
-          @if (paymentBusy()) { <p class="muted small" role="status">Consultando el pago…</p> }
-          @if (paymentNote()) { <p class="muted small" role="status">{{ paymentNote() }}</p> }
-        } @else {
-          <h2 id="cart-summary-title">¿Ya hiciste un pedido?</h2>
         }
         <div class="actions"><a routerLink="/pedidos">Ver compras</a></div>
       </aside>

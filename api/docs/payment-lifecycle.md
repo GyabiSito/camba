@@ -1,6 +1,8 @@
 # Checkout Pro payment lifecycle
 
-Camba saves the order and reserves stock before connecting to Mercado Pago. The buyer's browser is never payment evidence. A durable webhook inbox and the scheduler both re-fetch payment records through the [Checkout Pro adapter](payments.md).
+Camba prepares the order without taking stock. When the buyer opens Mercado Pago, Camba rechecks prices, delivery and availability and reserves stock in the transaction that creates the attempt. The buyer's browser is never payment evidence. A durable webhook inbox and the scheduler both re-fetch payment records through the [Checkout Pro adapter](payments.md).
+
+Apply the reservation migration before serving the new checkout. If reverting to an API image that requires a non-null reservation expiry, stop the new API writers and roll back this migration before serving checkout. Its rollback closes prepared drafts without changing stock.
 
 ## Start or resume checkout
 
@@ -14,7 +16,7 @@ Camba saves the order and reserves stock before connecting to Mercado Pago. The 
 
 Start returns `data.status`, `data.checkout_url` and `data.expires_at`. A new ready checkout returns `201`; resuming a ready attempt returns its existing URL with `200`. `202` means creation is in progress. An uncertain creation returns `409` with no redirect. An Orders retry during the reservation can replay only the persisted key and body; ambiguous legacy Preferences are not posted again. Another owner's order remains `404`. Redirect responses are private and cannot be stored by HTTP caches.
 
-There is at most one active attempt per order. Changing the incoming key does not bypass that bound. A replacement after a confirmed terminal result keeps the same payment aggregate and re-reserves stock only if available.
+A buyer can hold one unpaid Checkout Pro reservation at a time. Changing the cart or the idempotency key does not bypass that bound. The storefront links back to the payment detail to check or cancel an open payment. After authoritative closure without payment, the buyer returns to the cart, obtains a fresh quote and creates a new order.
 
 ## Webhook and unattended reconciliation
 

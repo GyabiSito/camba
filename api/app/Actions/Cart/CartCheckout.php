@@ -16,23 +16,27 @@ class CartCheckout
 {
     public function view(?Cart $cart, ?int $userId, string $sessionId): ?array
     {
-        if ($cart === null || $cart->claimed_at !== null || $cart->items->isEmpty()) {
+        if ($cart === null || $cart->claimed_at !== null) {
             return null;
         }
-        $order = $this->orders($cart, $userId, $sessionId)
+        $orders = $this->orders($cart, $userId, $sessionId)
+            ->whereNotNull('reservation_expires_at')
             ->whereIn('status', [OrderStatus::PendingPayment, OrderStatus::PaymentExpired, OrderStatus::PaymentReview])
             ->orderByRaw("CASE WHEN status = 'payment_expired' THEN 1 ELSE 0 END")->latest('id')
-            ->with('items')->lazy(20)->first(fn (Order $order) => $this->sameLines($cart, $order));
+            ->with('items')->lazy(20);
+        foreach ($orders as $order) {
+            $state = $this->state($order, $this->lastAttempt($order));
+            if ($state === null) {
+                continue;
+            }
+            if ($state === 'ready' && ($userId === null || ! $this->sameLines($cart, $order))) {
+                $state = 'checking';
+            }
 
-        if ($order === null) {
-            return null;
-        }
-        $state = $this->state($order, $this->lastAttempt($order));
-        if ($userId === null && $state === 'ready') {
-            $state = 'checking';
+            return ['state' => $state, 'reference' => $order->reference];
         }
 
-        return $state === null ? null : ['state' => $state, 'reference' => $order->reference];
+        return null;
     }
 
     public function resume(?int $userId, string $sessionId, string $reference): array
@@ -82,10 +86,9 @@ class CartCheckout
             return 'checking';
         }
         if ($order->status === OrderStatus::PaymentExpired) {
-            return $order->stock_released_at !== null && $order->canReplaceCheckoutAttempt($attempt)
-                && ! $order->hasBlockingCheckoutPayment() ? null : 'checking';
+            return $order->checkoutCanRestart($attempt) ? null : 'checking';
         }
-        if ($order->status !== OrderStatus::PendingPayment) {
+        if ($order->status !== OrderStatus::PendingPayment || $order->reservation_expires_at === null) {
             return null;
         }
         if ($order->stock_released_at === null && $order->reservation_expires_at->isFuture()

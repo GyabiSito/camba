@@ -177,9 +177,9 @@
               @if (checkoutAvailable() === undefined) {
                 Estamos consultando si Mercado Pago está disponible.
               } @else if (checkoutAvailable()) {
-                Al confirmar vas a continuar en Mercado Pago para completar el pago.
+                Confirmá el pedido para revisar el total y abrir Mercado Pago.
               } @else if (checkoutAvailable() === null) {
-                Al confirmar vamos a comprobar si podemos abrir Mercado Pago.
+                Podés comprobar si Mercado Pago está disponible desde el pedido.
               } @else {
                 Mercado Pago no está disponible en este momento.
               }
@@ -198,7 +198,7 @@
               >
                 {{
                   busy()
-                    ? (openingPayment() ? 'Abriendo Mercado Pago…' : 'Confirmando…')
+                    ? 'Confirmando…'
                     : uncertain()
                       ? 'Reintentar el mismo pedido'
                       : 'Confirmar pedido'

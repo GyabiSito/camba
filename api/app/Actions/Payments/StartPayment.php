@@ -5,6 +5,7 @@ namespace App\Actions\Payments;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentAttemptStatus;
 use App\Logging\PaymentLog;
+use App\Models\Cart;
 use App\Models\Order;
 use App\Models\OrderPayment;
 use App\Models\PaymentAttempt;
@@ -38,6 +39,8 @@ class StartPayment
     private function start(?int $userId, string $sessionId, string $reference, string $idempotencyKey, ?Order &$knownOrder): array
     {
         [$order, $attempt, $replayCreate] = DB::transaction(function () use ($userId, $sessionId, $reference, $idempotencyKey, &$knownOrder): array {
+            // Serialize starts for different orders owned by the same buyer.
+            Cart::lockOwner(Cart::ownerKey($userId, $sessionId));
             $order = Order::query()->owned($userId, $sessionId)->where('reference', $reference)->lockForUpdate()->firstOrFail();
             $knownOrder = $order;
             $attempts = PaymentAttempt::query()->where('order_id', $order->id);
@@ -47,7 +50,7 @@ class StartPayment
                     return [null, $replay, false];
                 }
             }
-            abort_unless($this->canStart($order), 409, 'This order is not available for payment.');
+            abort_unless($this->canStart($order), 409, 'Este pedido no está disponible para pagar. Revisá el estado del pago antes de iniciar otra compra.');
             $existing = $attempts->latest('id')->lockForUpdate()->first();
             if ($existing !== null && (! $order->checkout_managed || ! $existing->status->closed())) {
                 if ($existing->usesOrders() && $existing->status === PaymentAttemptStatus::Uncertain
@@ -59,17 +62,13 @@ class StartPayment
 
                 return [null, $existing, false];
             }
-            abort_if($order->checkout_managed && ! $order->canReplaceCheckoutAttempt($existing), 409,
-                'The previous Checkout Pro attempt is still being verified.');
-
+            abort_if($order->checkout_managed && $existing !== null, 409, 'Este intento terminó. Volvé al carrito para iniciar otra compra.');
             abort_unless($this->client->checkoutAvailable(), 503, 'Payment checkout is unavailable.');
-            if ($order->status === OrderStatus::PaymentExpired) {
-                abort_unless($this->reservation->adjust($order, restoring: false), 409, 'Stock is unavailable for this checkout.');
-                $order->forceFill([
-                    'status' => OrderStatus::PendingPayment,
-                    'stock_released_at' => null,
-                    'reservation_expires_at' => now()->addMinutes(config('checkout.checkout_pro_reservation_minutes')),
-                ]);
+
+            $reserving = $order->reservation_expires_at === null;
+            if ($reserving) {
+                $this->ensureNoOtherCheckout($order, $userId, $sessionId);
+                $this->reservation->reserve($order);
             }
             $order->payment_id ??= OrderPayment::query()->create()->id;
             $useOrders = $order->checkout_managed && config('mercadopago.checkout_orders') === true;
@@ -91,7 +90,7 @@ class StartPayment
             $order->payment_reconcile_at = now()->addMinute();
             $order->save();
             PaymentLog::transition('payment.started', $order, null, PaymentAttemptStatus::Initiating->value, attemptId: $attempt->id);
-            if ($existing !== null) {
+            if ($reserving) {
                 PaymentLog::transition('checkout.stock_reserved', $order, null, 'reserved', attemptId: $attempt->id);
             }
 
@@ -164,11 +163,23 @@ class StartPayment
 
     private function canStart(Order $order): bool
     {
-        $reservable = $order->status === OrderStatus::PendingPayment
-            ? $order->stock_released_at === null && $order->reservation_expires_at->isFuture()
-            : $order->checkout_managed && $order->status === OrderStatus::PaymentExpired && $order->stock_released_at !== null;
-
-        return $reservable && ($order->user_id !== null || $order->guest_access_expires_at?->isFuture())
+        return $order->status === OrderStatus::PendingPayment && $order->stock_released_at === null
+            && ($order->reservation_expires_at === null || $order->reservation_expires_at->isFuture())
+            && ($order->user_id !== null || $order->guest_access_expires_at?->isFuture())
             && ! $order->hasBlockingCheckoutPayment();
+    }
+
+    private function ensureNoOtherCheckout(Order $order, ?int $userId, string $sessionId): void
+    {
+        $others = Order::query()->owned($userId, $sessionId)->where('checkout_managed', true)
+            ->whereKeyNot($order->id)->whereNull('paid_at')->whereNotNull('reservation_expires_at')
+            ->whereIn('status', [OrderStatus::PendingPayment, OrderStatus::PaymentReview, OrderStatus::PaymentExpired])
+            ->orderByDesc('id')->cursor();
+        foreach ($others as $other) {
+            $attempt = $other->status === OrderStatus::PaymentExpired
+                ? PaymentAttempt::query()->where('order_id', $other->id)->latest('id')->first() : null;
+            abort_unless($other->checkoutCanRestart($attempt), 409,
+                'Ya tenés un pago abierto o en verificación. Volvé al carrito para revisar ese pago.');
+        }
     }
 }

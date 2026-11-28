@@ -1,4 +1,4 @@
-# Quote and reserve an order
+# Quote and prepare an order
 
 Guests can browse, but only a signed-in buyer can use the cart and create an order. Send the [first-party session](../README.md) cookie and CSRF token with mutations. Historical guest orders remain accessible from their original unexpired session. Do not send buyer IDs or guest credentials in the body or URL.
 
@@ -8,7 +8,7 @@ Guests can browse, but only a signed-in buyer can use the cart and create an ord
 2. **Choose an option:** Display its `total_cents` and confirm the buyer's contact details and delivery address, if applicable. If free delivery is pending coverage, show the conditional benefit instead of a final delivery total until the address is validated.
 3. **Confirm:** `POST /api/v1/orders` with the same items, `shipping_method`, the option's `quote_token`, and contact details. Send a UUID in the `Idempotency-Key` header. Reuse it for retries of the same checkout, not for a new order.
 
-The quote includes `currency` (`UYU`), `subtotal_cents`, `items`, and `shipping_options`. Each item includes `product_id`, `sku`, `name`, `quantity`, `unit_price_cents`, and `line_total_cents`. Each option includes `method`, `shipping_cents`, `total_cents`, `pickup_address` (null for delivery), and the opaque token. An eligible delivery option has `free_delivery_pending_coverage: true` with no address, or `free_delivery_applied: true` and zero shipping after address validation. These flags do not apply to pickup. Prices are integer cents; do not send amounts back as input. When confirming, the server recalculates and rejects a stale price before reserving stock. Payment uses the stored order total, even if the threshold changes later.
+The quote includes `currency` (`UYU`), `subtotal_cents`, `items`, and `shipping_options`. Each item includes `product_id`, `sku`, `name`, `quantity`, `unit_price_cents`, and `line_total_cents`. Each option includes `method`, `shipping_cents`, `total_cents`, `pickup_address` (null for delivery), and the opaque token. An eligible delivery option has `free_delivery_pending_coverage: true` with no address, or `free_delivery_applied: true` and zero shipping after address validation. These flags do not apply to pickup. Prices are integer cents; do not send amounts back as input. The server rejects a stale quote when the order is prepared. At payment start it rechecks the order total and delivery choice, including the current free-delivery threshold.
 
 Example delivery body (replace the token with the returned value):
 
@@ -34,7 +34,7 @@ Example delivery body (replace the token with the returned value):
 
 | Request | Result |
 | --- | --- |
-| `POST /api/v1/orders` | `201`: created and reserved; `200`: same-owner retry returned the previous order |
+| `POST /api/v1/orders` | `201`: order prepared; `200`: same-owner retry returned the previous order |
 | `GET /api/v1/orders` | `200`: the current buyer or guest's order summaries, newest first, 20 per page |
 | `GET /api/v1/orders/{reference}` | `200`: the current buyer or guest's order detail |
 
@@ -42,7 +42,7 @@ Order summaries include the opaque `reference`, `status`, `created_at`, `reserva
 
 A reference is not proof of ownership. Missing, foreign, and expired orders all return `404`. A guest can use the original session for up to 24 hours; an earlier cookie expiry, logout or login can end access sooner. Guest orders do not move to an account on login. Successful responses are private and not stored by HTTP caches.
 
-Placing an order snapshots the amount and decreases available stock atomically. The initial status is `pending_payment`, not payment approval. The 30-minute reservation expiry is stored for provider-aware reconciliation; reaching that timestamp alone does not release stock. Do not enable checkout in production before payment and expiry reconciliation are in place.
+Placing a Checkout Pro order snapshots the amount and leaves `reservation_expires_at` null. Opening Mercado Pago locks and rechecks the products before reserving them and creating the payment attempt. Reaching the deadline alone does not release stock. The isolated flow with online payment disabled still reserves stock when it creates an order.
 
 ## Shipping configuration and errors
 

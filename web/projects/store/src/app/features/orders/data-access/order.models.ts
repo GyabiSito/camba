@@ -14,10 +14,10 @@ export interface Quote { items: Line[]; subtotal_cents: number; shipping_options
 export interface Order {
   reference: string; status: string; fulfilment_status: string; subtotal_cents: number;
   shipping_cents: number; total_cents: number; shipping_method: Shipping['method'];
-  reservation_expires_at: string; created_at: string; guest_access_expires_at?: string | null;
+  reservation_expires_at: string | null; created_at: string; guest_access_expires_at?: string | null;
   payment_state?: 'pending' | 'rejected' | null;
   payment_rejection?: string;
-  checkout_retryable?: boolean;
+  checkout_restartable?: boolean;
   checkout_cancelable?: boolean;
   items?: Line[]; pickup_address?: string | null;
   address?: (Omit<Address, 'id' | 'phone' | keyof AddressGeography> & Partial<Pick<Address, keyof AddressGeography>>) | null;

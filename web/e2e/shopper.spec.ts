@@ -1,5 +1,20 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Request } from '@playwright/test';
 import { fixtureCatalog } from './fixtures/store-products';
+import type { Order, Quote } from '../projects/store/src/app/features/orders/data-access/order.models';
+
+async function captureJson<T>(page: Page, url: string) {
+  let result: { status: number; data: T; request: Request } | undefined;
+  await page.route(url, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    result = { status: response.status(), data: body.data, request: route.request() };
+    await route.fulfill({ response, json: body });
+  }, { times: 1 });
+  return async () => {
+    await expect.poll(() => result).toBeDefined();
+    return result!;
+  };
+}
 
 async function openProduct(page: Page, slug: string) {
   const hydrated = page.waitForResponse(
@@ -100,7 +115,7 @@ test('a guest can register from a product and a verified buyer returns to place 
   });
   await expect(page.getByRole('heading', { name: 'Tu pedido' })).toBeVisible();
   await expect(page.getByText('Pendiente de pago', { exact: true })).toBeVisible();
-  await expect(page.getByRole('alert')).toContainText('Podés reintentar desde este pedido');
+  await expect(page.getByRole('button', { name: 'Pagar con Mercado Pago' })).toBeEnabled();
 
   const attempt = async () => {
     const requested = page.waitForResponse(
@@ -109,7 +124,7 @@ test('a guest can register from a product and a verified buyer returns to place 
     await page.getByRole('button', { name: /Pagar con Mercado Pago|Reintentar apertura/ }).click();
     const response = await requested;
     expect(response.status()).toBe(503); // Provider credentials are disabled in the isolated fixture.
-    await expect(page.getByRole('alert')).toContainText('Podés reintentar desde este pedido');
+    await expect(page.getByRole('alert')).toContainText('Podés volver a solicitar el enlace');
     return response.request().headers()['idempotency-key'];
   };
   const paymentKey = await attempt();
@@ -375,14 +390,10 @@ test('a buyer sees the API delivery rate and confirms a persisted delivery order
   await signInBuyer(page, 'delivery');
   await addToCart(page, 'remera-lisa');
   await page.goto('/carrito');
-  const quoting = page.waitForResponse(
-    (response) =>
-      response.url().endsWith('/api/v1/checkout/quote') && response.request().method() === 'POST',
-  );
+  const quoting = await captureJson<Quote>(page, '**/api/v1/checkout/quote');
   await page.getByRole('link', { name: 'Continuar la compra' }).click();
-  const quote = await quoting;
-  expect(quote.status()).toBe(200);
-  const { data } = await quote.json();
+  const { status: quoteStatus, data } = await quoting();
+  expect(quoteStatus).toBe(200);
   expect(data).toMatchObject({ currency: 'UYU', subtotal_cents: 89000 });
   const delivery = data.shipping_options.find(
     ({ method }: { method: string }) => method === 'delivery',
@@ -445,18 +456,12 @@ test('a buyer sees the API delivery rate and confirms a persisted delivery order
   await page.screenshot({ path: info.outputPath('checkout-delivery-1440.png'), fullPage: true });
   await page.setViewportSize({ width: 320, height: 800 });
 
-  const ordering = page.waitForResponse(
-    (response) =>
-      response.url().endsWith('/api/v1/orders') && response.request().method() === 'POST',
-  ).then(async response => ({
-    status: response.status(),
-    submitted: response.request().postDataJSON(),
-    data: (await response.json()).data,
-  }));
+  const ordering = await captureJson<Order>(page, '**/api/v1/orders');
   await confirm.click();
-  const order = await ordering;
+  const order = await ordering();
   expect(order.status).toBe(201);
-  expect(order.submitted).toMatchObject({
+  const submitted = order.request.postDataJSON();
+  expect(submitted).toMatchObject({
     shipping_method: 'delivery',
     address: {
       recipient: address.recipient, street: address.street, number: address.number, details: address.details,
@@ -465,8 +470,8 @@ test('a buyer sees the API delivery rate and confirms a persisted delivery order
     quote_token: delivery.quote_token,
     terms_version: '2026-11-27-v2',
   });
-  expect(order.submitted.address).not.toHaveProperty('department');
-  expect(order.submitted.address).not.toHaveProperty('locality');
+  expect(submitted.address).not.toHaveProperty('department');
+  expect(submitted.address).not.toHaveProperty('locality');
   const { data: placed } = order;
   expect(placed).toMatchObject({
     shipping_method: 'delivery',
@@ -480,13 +485,11 @@ test('a buyer sees the API delivery rate and confirms a persisted delivery order
   await expect(page).toHaveURL(`/pedidos/${placed.reference}`);
   const status = page.getByText('Pendiente de pago', { exact: true });
   await expect(status).toBeVisible({ timeout: 15_000 });
-  const persisted = page.waitForResponse(
-    (response) =>
-      response.url().endsWith(`/api/v1/orders/${placed.reference}`) &&
-      response.request().method() === 'GET',
-  ).then(async response => ({ status: response.status(), termsVersion: (await response.json()).data.terms_version }));
+  const reading = await captureJson<Order>(page, `**/api/v1/orders/${placed.reference}`);
   await page.reload();
-  expect(await persisted).toEqual({ status: 200, termsVersion: '2026-11-27-v2' });
+  const persisted = await reading();
+  expect(persisted.status).toBe(200);
+  expect(persisted.data.terms_version).toBe('2026-11-27-v2');
   const shipment = page.getByRole('region', { name: 'Entrega a domicilio' });
   await expect(shipment).toContainText(address.recipient);
   await expect(shipment).toContainText('Calle de prueba 78 · Apartamento 2');

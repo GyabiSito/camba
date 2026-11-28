@@ -61,10 +61,10 @@ test('only a confirmed payment updates the cart badge without reloading and keep
   await expect(testApi.badge(5)).toBeVisible();
   expect(testApi.cartReads()).toBe(before);
 
-  await page.getByRole('button', { name: 'Consultar estado del pago' }).click();
-  await expect.poll(testApi.refreshes).toBe(2);
   testApi.setCart([kept]);
   testApi.setStatus('paid');
+  await page.getByRole('button', { name: 'Consultar estado del pago' }).click();
+  await expect.poll(testApi.refreshes).toBe(2);
   await expect(page.getByRole('heading', { name: 'Pedido confirmado' })).toBeVisible();
   await expect(testApi.badge(3)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.dataset.cartBadgeProbe)).toBe('same-document');

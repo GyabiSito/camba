@@ -64,6 +64,55 @@ class PaymentLifecycleTest extends TestCase
         Http::preventStrayRequests();
     }
 
+    public function test_preparing_managed_orders_takes_no_stock_and_only_one_can_start_for_a_buyer(): void
+    {
+        config(['mercadopago.checkout_orders' => true, 'checkout.pickup_address' => 'QA pickup point']);
+        $first = $this->submitLoggedCheckout('first-draft', keepCart: true);
+        $second = $this->submitLoggedCheckout('second-draft');
+        $this->assertNull($first->reservation_expires_at);
+        $this->assertNull($second->reservation_expires_at);
+        $this->assertSame(5, $this->stock($first));
+        $this->assertSame(5, $this->stock($second));
+        $this->getJson('/api/v1/cart')->assertOk()->assertJsonPath('data.checkout', null);
+        $this->postJson("/api/v1/orders/$first->reference/payments/refresh")->assertAccepted();
+        $this->artisan('camba:reconcile-payments')->assertSuccessful();
+        $this->assertNull($first->fresh()->payment_reconcile_at);
+        $this->assertDatabaseCount('payment_attempts', 0);
+        Http::assertNothingSent();
+
+        Http::fake([
+            'https://api.mercadopago.com/v1/orders' => fn (Request $request) => Http::response($this->providerOrder($request['external_reference']), 201),
+        ]);
+        $key = (string) Str::uuid();
+        $this->start($first, $key)->assertCreated();
+        $this->start($first, $key)->assertOk();
+        $this->start($second, (string) Str::uuid())->assertConflict()
+            ->assertJsonPath('message', 'Ya tenés un pago abierto o en verificación. Volvé al carrito para revisar ese pago.');
+        $this->travel(11)->minutes();
+        $this->start($second, (string) Str::uuid())->assertConflict();
+        $this->assertSame(3, $this->stock($first));
+        $this->assertSame(5, $this->stock($second));
+        $this->assertNull($second->fresh()->reservation_expires_at);
+        $this->assertDatabaseCount('payment_attempts', 1);
+        Http::assertSentCount(1);
+    }
+
+    public function test_changed_product_price_or_stock_stops_payment_without_reserving(): void
+    {
+        config(['mercadopago.checkout_orders' => true, 'checkout.pickup_address' => 'QA pickup point']);
+        $order = $this->submitLoggedCheckout('stale-draft');
+        $product = Product::findOrFail($order->items()->firstOrFail()->product_id);
+        $product->update(['price_cents' => 1300]);
+        $this->start($order, (string) Str::uuid())->assertConflict();
+        $this->assertSame(5, $product->fresh()->stock);
+        $product->update(['price_cents' => 1200, 'stock' => 1]);
+        $this->start($order, (string) Str::uuid())->assertConflict();
+        $this->assertSame(1, $product->fresh()->stock);
+        $this->assertNull($order->fresh()->reservation_expires_at);
+        $this->assertDatabaseCount('payment_attempts', 0);
+        Http::assertNothingSent();
+    }
+
     public function test_orders_checkout_reuses_the_wire_key_and_payload_after_timeout(): void
     {
         config(['mercadopago.checkout_orders' => true, 'checkout.pickup_address' => 'QA pickup point']);
@@ -476,7 +525,7 @@ class PaymentLifecycleTest extends TestCase
         $this->assertSame(1, $cancelCalls);
         $this->assertSame(5, $this->stock($order));
         $this->getJson('/api/v1/cart')->assertOk()->assertJsonCount(1, 'data.items');
-        $this->getJson("/api/v1/orders/$order->reference")->assertOk()->assertJsonPath('data.checkout_retryable', true);
+        $this->getJson("/api/v1/orders/$order->reference")->assertOk()->assertJsonPath('data.checkout_restartable', true);
     }
 
     public function test_orders_failed_payment_is_not_commercial_and_releases_only_once(): void
@@ -484,6 +533,7 @@ class PaymentLifecycleTest extends TestCase
         config(['mercadopago.checkout_orders' => true, 'checkout.pickup_address' => 'QA pickup point']);
         $order = $this->submitLoggedCheckout('orders-rejection', keepCart: true);
         $created = [];
+        $replacement = null;
         Http::fake([
             'https://api.mercadopago.com/v1/orders' => function (Request $request) use (&$created) {
                 $id = $created === [] ? self::ORDERS_ID : self::RETRY_ORDERS_ID;
@@ -492,7 +542,9 @@ class PaymentLifecycleTest extends TestCase
                 return Http::response($this->providerOrder($request['external_reference'], id: $id), 201);
             },
             'https://api.mercadopago.com/v1/orders/'.self::ORDERS_ID => fn () => Http::response($this->orderResult($order, 'failed', self::ORDERS_ID)),
-            'https://api.mercadopago.com/v1/orders/'.self::RETRY_ORDERS_ID => fn () => Http::response($this->orderResult($order, 'processed', self::RETRY_ORDERS_ID)),
+            'https://api.mercadopago.com/v1/orders/'.self::RETRY_ORDERS_ID => function () use (&$replacement) {
+                return Http::response($this->orderResult($replacement, 'processed', self::RETRY_ORDERS_ID));
+            },
         ]);
         $firstKey = (string) Str::uuid();
         $this->start($order, $firstKey)->assertCreated();
@@ -504,15 +556,17 @@ class PaymentLifecycleTest extends TestCase
         $this->assertDatabaseHas('payments', ['order_id' => $order->id, 'provider_payment_id' => self::TRANSACTION_ID, 'status' => 'rejected']);
         $this->assertSame('payment_expired', $order->fresh()->status->value);
         $this->assertSame(5, $this->stock($order));
-        $this->getJson("/api/v1/orders/$order->reference")->assertOk()->assertJsonPath('data.checkout_retryable', true);
+        $this->getJson("/api/v1/orders/$order->reference")->assertOk()->assertJsonPath('data.checkout_restartable', true);
         $this->start($order, $firstKey)->assertConflict()->assertJsonPath('data.status', 'rejected');
-        $this->start($order, (string) Str::uuid())->assertCreated()
+        $this->start($order, (string) Str::uuid())->assertConflict();
+        $replacement = $this->prepareCheckout(Product::findOrFail($order->items()->firstOrFail()->product_id));
+        $this->assertNotSame($order->reference, $replacement->reference);
+        $this->start($replacement, (string) Str::uuid())->assertCreated()
             ->assertJsonPath('data.checkout_url', str_replace(self::ORDERS_ID, self::RETRY_ORDERS_ID, self::ORDERS_URL));
-        $attempts = $order->payment->attempts()->orderBy('id')->get();
-        $this->assertSame([self::ORDERS_ID, self::RETRY_ORDERS_ID], $attempts->pluck('provider_order_id')->all());
-        $this->assertSame([$order->id, $order->id], $attempts->pluck('order_id')->all());
+        $this->assertSame(self::ORDERS_ID, $order->payment->attempts()->sole()->provider_order_id);
+        $newAttempt = $replacement->payment->attempts()->sole();
         $this->assertNotSame($created[0][0], $created[1][0]);
-        $this->assertSame(CheckoutProClient::attemptReference($order->reference, $attempts[1]->id), $created[1][1]);
+        $this->assertSame(CheckoutProClient::attemptReference($replacement->reference, $newAttempt->id), $created[1][1]);
         $this->assertSame(3, $this->stock($order));
         $this->getJson('/api/v1/cart')->assertOk()->assertJsonCount(1, 'data.items');
         $this->providerOrderWebhook('orders-failed-late')->assertOk();
@@ -521,14 +575,14 @@ class PaymentLifecycleTest extends TestCase
         $this->providerOrderWebhook('orders-retry-approved', id: self::RETRY_ORDERS_ID)->assertOk();
         $this->artisan('camba:reconcile-payments')->assertSuccessful();
         $this->getJson('/api/v1/orders')->assertOk()->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.reference', $order->reference)->assertJsonPath('data.0.status', 'paid');
+            ->assertJsonPath('data.0.reference', $replacement->reference)->assertJsonPath('data.0.status', 'paid');
         $this->getJson('/api/v1/cart')->assertOk()->assertJsonCount(0, 'data.items');
         $this->assertSame(3, $this->stock($order));
         $this->assertDatabaseCount('payments', 2);
         app(ProjectCommerceNotices::class)->execute();
-        $this->assertSame(1, CommerceNotice::where('subject_id', $order->id)->where('channel', 'panel')->where('kind', 'order_created')->count());
+        $this->assertSame(1, CommerceNotice::where('subject_id', $replacement->id)->where('channel', 'panel')->where('kind', 'order_created')->count());
         $this->actingAs($this->adminIdentity(), 'admin')
-            ->getJson('/api/v1/admin/orders/'.$order->reference)->assertOk()
+            ->getJson('/api/v1/admin/orders/'.$replacement->reference)->assertOk()
             ->assertJsonPath('payment.attempt.status', 'approved');
     }
 
@@ -610,7 +664,7 @@ class PaymentLifecycleTest extends TestCase
         $attempt = PaymentAttempt::query()->where('order_id', $order->id)->sole();
         Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/checkout/preferences')
             && $request['binary_mode'] === true
-            && $request['expiration_date_to'] === $order->reservation_expires_at->format('Y-m-d\TH:i:s.vP')
+            && $request['expiration_date_to'] === $attempt->expires_at->format('Y-m-d\TH:i:s.vP')
             && $request['external_reference'] === CheckoutProClient::attemptReference($order->reference, $attempt->id));
         $this->getJson('/api/v1/cart')->assertOk()->assertJsonCount(1, 'data.items');
         $this->webhook(159, 'approved-checkout-first')->assertOk();
@@ -634,7 +688,7 @@ class PaymentLifecycleTest extends TestCase
     }
 
     #[DataProvider('closedPaymentStates')]
-    public function test_checked_rejection_or_cancellation_releases_once_and_allows_new_attempt_on_same_payment(string $state): void
+    public function test_legacy_preference_releases_once_and_blocks_new_payment_until_hosted_checkout_is_closed(string $state): void
     {
         config(['checkout.pickup_address' => 'QA pickup point']);
         $order = $this->submitLoggedCheckout($state, keepCart: true);
@@ -656,22 +710,25 @@ class PaymentLifecycleTest extends TestCase
         $this->getJson('/api/v1/orders')->assertOk()->assertJsonMissing(['reference' => $order->reference]);
         $this->start($order, $firstKey)->assertConflict();
 
+        $replacement = $this->prepareCheckout(Product::findOrFail($order->items()->firstOrFail()->product_id));
         $secondKey = (string) Str::uuid();
-        $this->getJson("/api/v1/orders/$order->reference")->assertOk()->assertJsonPath('data.checkout_retryable', false);
+        $this->getJson("/api/v1/orders/$order->reference")->assertOk()->assertJsonPath('data.checkout_restartable', false);
+        $this->start($replacement, $secondKey)->assertConflict();
         $this->start($order, $secondKey)->assertConflict();
         Http::assertSentCount(2);
         $this->travel(12)->minutes();
-        $this->start($order, $secondKey)->assertConflict();
+        $this->start($replacement, $secondKey)->assertConflict();
         $this->artisan('camba:reconcile-payments')->assertSuccessful();
-        $this->getJson("/api/v1/orders/$order->reference")->assertOk()->assertJsonPath('data.checkout_retryable', true);
-        $this->start($order, $secondKey)->assertCreated();
-        $this->start($order, $secondKey)->assertOk();
+        $this->getJson("/api/v1/orders/$order->reference")->assertOk()->assertJsonPath('data.checkout_restartable', true);
+        $this->start($order, $secondKey)->assertConflict();
+        $this->start($replacement, $secondKey)->assertCreated();
+        $this->start($replacement, $secondKey)->assertOk();
         $this->webhook(159, 'terminal-repeated')->assertOk();
         $this->artisan('camba:reconcile-payments')->assertSuccessful();
         $this->assertSame(3, $this->stock($order));
-        $this->assertSame([$state, 'ready'], $order->payment->attempts()->orderBy('id')->pluck('status')
-            ->map(fn ($status) => $status->value)->all());
-        $this->assertDatabaseCount('orders', 1);
+        $this->assertSame($state, $order->payment->attempts()->sole()->status->value);
+        $this->assertSame('ready', $replacement->payment->attempts()->sole()->status->value);
+        $this->assertDatabaseCount('orders', 2);
     }
 
     public static function closedPaymentStates(): array
@@ -822,7 +879,9 @@ class PaymentLifecycleTest extends TestCase
 
         try {
             $success = $this->submitLoggedCheckout('success');
+            $this->actingAs(User::factory()->create(['role' => 'buyer']), 'web');
             $failed = $this->submitLoggedCheckout('failure');
+            $this->actingAs($success->buyer, 'web');
             Http::fake([
                 'https://api.mercadopago.com/checkout/preferences' => Http::sequence()
                     ->push(['collector_id' => 234, 'id' => '234-example', 'init_point' => self::REDIRECT], 201)
@@ -831,6 +890,7 @@ class PaymentLifecycleTest extends TestCase
             ]);
             $this->start($success, (string) Str::uuid())->assertCreated()->assertJsonPath('data.status', 'ready');
             $this->start($success, (string) Str::uuid())->assertOk()->assertJsonPath('data.status', 'ready');
+            $this->actingAs($failed->buyer, 'web');
             $retryKey = (string) Str::uuid();
             $this->start($failed, $retryKey)->assertConflict()->assertJsonPath('data.status', 'uncertain');
             $this->start($failed, $retryKey)->assertConflict()->assertJsonPath('data.status', 'uncertain');
@@ -921,9 +981,11 @@ class PaymentLifecycleTest extends TestCase
         $cart = Cart::query()->findOrFail($order->checkout_cart_id);
         $cart->setQuantity($line->product_id, 1);
         $this->postJson($resume)->assertConflict();
-        $this->getJson('/api/v1/cart')->assertOk()->assertJsonPath('data.checkout', null);
+        $this->getJson('/api/v1/cart')->assertOk()->assertJsonPath('data.checkout.state', 'checking')
+            ->assertJsonPath('data.checkout.reference', $order->reference);
         $cart->setQuantity($line->product_id, 2);
 
+        $order->refresh();
         $this->travelTo($order->reservation_expires_at->copy()->addSeconds(30));
         $this->getJson('/api/v1/cart')->assertOk()->assertJsonPath('data.checkout.state', 'checking');
         $this->postJson($resume)->assertOk()->assertJsonPath('data.checkout_url', null);
@@ -934,8 +996,11 @@ class PaymentLifecycleTest extends TestCase
         $this->assertSame(2, $this->stock($order));
         $this->getJson('/api/v1/cart')->assertOk()->assertJsonPath('data.checkout', null)
             ->assertJsonPath('data.items.0.available', true);
-        $this->start($order, (string) Str::uuid())->assertCreated();
-        $this->assertSame(2, $order->payment->attempts()->count());
+        $this->start($order, (string) Str::uuid())->assertConflict();
+        $replacement = $this->prepareCheckout(Product::findOrFail($line->product_id));
+        $this->start($replacement, (string) Str::uuid())->assertCreated();
+        $this->assertSame(1, $order->payment->attempts()->count());
+        $this->assertSame(1, $replacement->payment->attempts()->count());
         $this->assertSame(0, $this->stock($order));
     }
 
@@ -949,6 +1014,12 @@ class PaymentLifecycleTest extends TestCase
             'sku' => 'LOG-'.$variant, 'slug' => 'payment-log-'.$variant, 'name' => 'Payment log fixture',
             'price_cents' => 1200, 'stock' => $stock, 'status' => 'published', 'category_id' => $category->id,
         ]);
+
+        return $this->prepareCheckout($product, $keepCart);
+    }
+
+    private function prepareCheckout(Product $product, bool $keepCart = false): Order
+    {
         $items = [['product_id' => $product->id, 'quantity' => 2]];
         $quote = $this->postJson('/api/v1/checkout/quote', ['items' => $items])->assertOk();
         $cookie = $quote->getCookie(config('session.cookie'));

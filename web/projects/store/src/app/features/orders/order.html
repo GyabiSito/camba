@@ -15,11 +15,11 @@
       <div class="stack">
         <section class="shop-panel payment-panel" aria-labelledby="payment-title">
           <div class="payment-heading">
-            @let checkingReturn = returned() && current.status === 'pending_payment' && current.payment_state !== 'pending' && !rejectionConfirmed();
+            @let checkingReturn = returnMentionsPayment && current.status === 'pending_payment' && current.payment_state !== 'pending' && !rejectionConfirmed();
             <h2 id="payment-title">
               @if (current.status === 'paid') { Pedido confirmado }
               @else if (rejectionConfirmed()) { El pago no se completó }
-              @else if (checkingReturn && !canResumePayment()) { Estamos confirmando el pago }
+              @else if (checkingReturn) { Estamos confirmando el pago }
               @else { Estado del pago }
             </h2>
             <p class="state-chip" [attr.data-status]="rejectionConfirmed() ? 'payment_rejected' : current.status" aria-live="polite">
@@ -39,28 +39,21 @@
           }
           @if (current.status === 'pending_payment') {
             <p class="muted">
-              La reserva vence el {{ date(current.reservation_expires_at) }}.
-              @if (rejectionConfirmed()) {
-                Podés reintentar desde este mismo pedido.
-              } @else if (canResumePayment()) {
-                <span>Si no completaste el pago, podés volver a Mercado Pago.</span>
-              } @else if (current.payment_state === 'pending' || returned()) {
-                Podés consultar el estado desde acá. No hagas otro pago.
-              } @else if (canAttemptPayment()) {
-                Si ya intentaste pagar, consultá el estado antes de volver a abrir el pago.
+              @if (!current.reservation_expires_at) {
+                Los productos se reservan al abrir Mercado Pago.
+              } @else if (current.payment_state === 'pending') {
+                Estamos verificando el pago. Consultá el estado desde acá.
+              } @else {
+                La reserva vence el {{ date(current.reservation_expires_at) }}.
               }
             </p>
-          } @else if (current.checkout_retryable) {
-            <p class="muted">El pago no se completó y liberamos la reserva. Tu carrito sigue disponible.</p>
-          } @else if (current.checkout_retryable === false) {
-            <p class="muted">Antes de habilitar otro intento, vamos a verificar el pago anterior. Tu carrito sigue disponible.</p>
-          } @else if (current.status === 'payment_expired') {
-            <p class="muted">
-              La reserva venció. Podés revisar tu carrito si querés volver a comprar.
-            </p>
+          } @else if (current.checkout_restartable || (current.status === 'payment_expired' && current.checkout_restartable === undefined)) {
+            <p class="muted">El pago no se completó. Podés volver al carrito e iniciar una compra nueva.</p>
             <div class="actions">
-              <a routerLink="/carrito" class="button button--quiet">Ver carrito</a>
+              <a routerLink="/carrito" class="button">Volver al carrito</a>
             </div>
+          } @else if (current.checkout_restartable === false) {
+            <p class="muted">Estamos verificando el pago anterior. Tu carrito sigue disponible.</p>
           } @else if (current.status === 'payment_review') {
             <p class="muted">
               La tienda está verificando el pago. No hagas otro pago por este pedido.
@@ -85,7 +78,7 @@
           @if (message()) {
             <p role="status" class="notice">{{ message() }}</p>
           }
-          @if (current.status === 'pending_payment' || current.status === 'payment_review' || current.checkout_retryable !== undefined) {
+          @if (current.status === 'pending_payment' || current.status === 'payment_review' || current.checkout_restartable === false) {
             <div class="actions">
               @if (mayOpenPayment()) {
                 <button
@@ -99,26 +92,29 @@
                       ? 'Abriendo pago…'
                       : uncertain()
                         ? 'Reintentar apertura del pago'
-                        : rejectionConfirmed() || current.checkout_retryable ? 'Reintentar pago'
-                          : canResumePayment() ? 'Volver a Mercado Pago' : 'Pagar con Mercado Pago'
+                        : 'Pagar con Mercado Pago'
                   }}
                 </button>
               }
-              <button
-                type="button"
-                class="button button--quiet"
-                [disabled]="busy() || paying() || cancelling()"
-                (click)="refreshPayment()"
-              >
-                {{ busy() ? 'Consultando…' : 'Consultar estado del pago' }}
-              </button>
+              @if (current.reservation_expires_at || uncertain()) {
+                <button
+                  type="button"
+                  class="button button--quiet"
+                  [disabled]="busy() || paying() || cancelling()"
+                  (click)="refreshPayment()"
+                >
+                  {{ busy() ? 'Consultando…' : 'Consultar estado del pago' }}
+                </button>
+              } @else {
+                <a routerLink="/carrito" class="button button--quiet">Volver al carrito</a>
+              }
               @if (current.checkout_cancelable) {
                 <button type="button" class="button button--quiet"
                   [disabled]="busy() || paying() || cancelling()"
                   [attr.aria-expanded]="confirmCancellation()"
                   [attr.aria-controls]="confirmCancellation() ? 'payment-cancel-options' : null"
                   (click)="confirmCancellation.set(!confirmCancellation())">
-                  {{ confirmCancellation() ? 'Mantener el intento' : 'Cancelar este intento' }}
+                  {{ confirmCancellation() ? 'Mantener el intento' : 'Cancelar pago' }}
                 </button>
               }
             </div>
@@ -126,7 +122,7 @@
               <p class="muted">La reserva se libera si Mercado Pago confirma la cancelación. Los productos quedan en tu carrito.</p>
               <div id="payment-cancel-options" class="actions" [attr.aria-busy]="cancelling()">
                 <button type="button" class="button button--quiet" [disabled]="cancelling() || busy() || paying()"
-                  (click)="cancelPayment()">{{ cancelling() ? 'Consultando…' : 'Confirmar cancelación' }}</button>
+                  (click)="cancelPayment()">{{ cancelling() ? 'Consultando…' : 'Cancelar y volver al carrito' }}</button>
               </div>
             }
           }

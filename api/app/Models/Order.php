@@ -80,9 +80,10 @@ class Order extends Model
                 ->whereNotIn('status', [PaymentStatus::Rejected->value, PaymentStatus::Cancelled->value])->exists();
     }
 
-    public function canReplaceCheckoutAttempt(?PaymentAttempt $attempt): bool
+    public function checkoutCanRestart(?PaymentAttempt $attempt): bool
     {
-        if ($this->hasPaymentEvidenceConflict()) {
+        if ($this->status !== OrderStatus::PaymentExpired || $this->stock_released_at === null
+            || $this->hasPaymentEvidenceConflict() || $this->hasBlockingCheckoutPayment()) {
             return false;
         }
         if ($attempt === null || $attempt->status === PaymentAttemptStatus::Failed) {

@@ -16,6 +16,7 @@ import { checkoutProAvailability, paymentsEnabled } from '../../shared/payment-a
 export class OrderPage {
   protected readonly checkoutAvailable = checkoutProAvailability();
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
   private readonly client = inject(OrdersApi);
   private readonly destroyRef = inject(DestroyRef);
   private readonly browser = inject(DOCUMENT).defaultView;
@@ -23,8 +24,7 @@ export class OrderPage {
   private readonly reference = this.route.snapshot.paramMap.get('reference') ?? '';
   private readonly uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
   private readonly rejectionAtDeparture = signal<string | undefined>(undefined);
-  private readonly returnCheckFinished = signal(false);
-  private readonly returnMentionsPayment: boolean;
+  protected readonly returnMentionsPayment: boolean;
   private paymentKey?: string;
   private paidCartRefreshed = false;
 
@@ -47,14 +47,10 @@ export class OrderPage {
       || (previous !== undefined && !!order.payment_rejection && order.payment_rejection !== previous));
   });
   protected readonly canAttemptPayment = computed(() => this.checkoutAvailable() === true || this.checkoutAvailable() === null);
-  protected readonly canResumePayment = computed(() => this.canAttemptPayment() && this.returned()
-    && this.returnCheckFinished() && !this.returnMentionsPayment && !this.rejectionConfirmed()
-    && this.order()?.payment_state !== 'pending');
   protected readonly mayOpenPayment = computed(() => {
     const order = this.order();
-    return this.canAttemptPayment() && !!order && !order.guest_access_expires_at && order.payment_state !== 'pending'
-      && (order.checkout_retryable || (order.status === 'pending_payment'
-        && (!this.returned() || this.rejectionConfirmed() || this.canResumePayment())));
+    return this.canAttemptPayment() && order?.status === 'pending_payment' && !order.guest_access_expires_at
+      && !order.checkout_cancelable && !order.payment_state && !this.returned();
   });
   protected readonly money = formatMoney;
   protected readonly date = formatDate;
@@ -89,9 +85,6 @@ export class OrderPage {
         ...state, mpReturn: this.returnMentionsPayment ? 'check' : 'resume',
       });
     }
-    if (inject(Router).currentNavigation()?.extras.state?.['paymentOpeningFailed'] === true) {
-      this.paymentError.set('No pudimos abrir Mercado Pago. Podés reintentar desde este pedido sin crear otro.');
-    }
     void this.initialize();
   }
 
@@ -104,8 +97,10 @@ export class OrderPage {
     }
     this.loading.set(false);
     const status = this.order()?.status;
-    if (this.returned() && (status === 'pending_payment' || status === 'payment_review') && !this.destroyRef.destroyed)
+    if (this.returnMentionsPayment && this.order()?.reservation_expires_at
+      && (status === 'pending_payment' || status === 'payment_review') && !this.destroyRef.destroyed) {
       await this.refreshPayment();
+    }
   }
 
   private async load() {
@@ -138,7 +133,6 @@ export class OrderPage {
   protected async refreshPayment() {
     if (this.busy() || this.paying() || this.cancelling()) return;
     this.busy.set(true);
-    this.returnCheckFinished.set(false);
     this.paymentError.set('');
     this.message.set('Estamos consultando el estado del pedido.');
     try {
@@ -157,9 +151,8 @@ export class OrderPage {
           return;
         }
       }
-      this.returnCheckFinished.set(true);
       this.message.set(
-        this.awaitingPayment() && this.order()?.payment_state !== 'pending' && !this.canResumePayment()
+        this.awaitingPayment() && this.order()?.payment_state !== 'pending'
           ? 'Todavía no pudimos confirmar el pago. Podés volver a consultar en unos minutos.'
           : '',
       );
@@ -188,12 +181,11 @@ export class OrderPage {
     try {
       const { data } = await firstValueFrom(this.client.cancelPayment(this.reference));
       this.confirmCancellation.set(false);
-      this.paymentKey = undefined;
       await this.load();
-      if (data.status === 'pending_payment') {
+      if (data.status === 'payment_expired' && this.order()?.checkout_restartable) {
+        await this.router.navigate(['/carrito']);
+      } else if (data.status !== 'paid') {
         this.message.set('Todavía no pudimos confirmar la cancelación. Consultá el estado antes de volver a pagar.');
-      } else if (data.status === 'payment_expired') {
-        this.message.set('La reserva se liberó. Los productos siguen en tu carrito.');
       }
     } catch {
       this.paymentError.set('No pudimos confirmar la cancelación. Consultá el estado del pago.');
@@ -215,7 +207,6 @@ export class OrderPage {
     this.paymentError.set('');
     this.message.set('');
     try {
-      if (this.order()?.checkout_retryable) this.paymentKey = undefined;
       this.paymentKey ??= this.browser.crypto.randomUUID();
       if (await this.client.redirectToPayment(
         this.reference, this.paymentKey, this.browser, this.order()?.payment_rejection,
@@ -228,20 +219,14 @@ export class OrderPage {
       const status = httpStatus(error);
       if (status === 409) {
         await this.load();
-        if (this.order()?.checkout_retryable) {
-          this.paymentKey = undefined;
-          this.paymentError.set('No pudimos abrir el pago. Podés reintentar desde este pedido sin crear otro.');
-        }
-        this.uncertain.set(this.order()?.status === 'pending_payment');
-        if (this.uncertain()) {
-          this.paymentError.set(
-            'La tienda no puede abrir el pago por ahora. Consultá el estado antes de volver a intentar.',
-          );
+        this.uncertain.set(!!this.order()?.reservation_expires_at && this.order()?.status === 'pending_payment');
+        if (!this.order()?.checkout_restartable) {
+          this.paymentError.set(apiMessage(error, 'No pudimos abrir Mercado Pago. Revisá el estado del pedido.'));
         }
       } else {
         this.uncertain.set(true);
         this.paymentError.set(
-          'No pudimos abrir Mercado Pago. Podés reintentar desde este pedido sin crear otro.',
+          'No pudimos abrir Mercado Pago. Podés volver a solicitar el enlace.',
         );
       }
     } finally {

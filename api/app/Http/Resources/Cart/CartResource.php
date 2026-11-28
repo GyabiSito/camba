@@ -27,7 +27,7 @@ class CartResource extends JsonResource
         $reserved = $short->isEmpty() ? collect() : DB::table('order_items')
             ->join('orders', 'orders.id', '=', 'order_items.order_id')
             ->whereIn('order_items.product_id', $short)
-            ->where('orders.status', OrderStatus::PendingPayment->value)->whereNull('orders.stock_released_at')
+            ->whereNotNull('orders.reservation_expires_at')->where('orders.status', OrderStatus::PendingPayment->value)->whereNull('orders.stock_released_at')
             ->distinct()->pluck('order_items.product_id')->flip();
 
         return [

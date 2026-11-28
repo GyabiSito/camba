@@ -6,6 +6,8 @@ use App\Models\Admin;
 use App\Models\Brand;
 use App\Models\Cart;
 use App\Models\Category;
+use App\Models\Order;
+use App\Models\PaymentAttempt;
 use App\Models\Product;
 use App\Models\User;
 use Illuminate\Filesystem\FilesystemAdapter;
@@ -78,6 +80,47 @@ class PostgreSqlCatalogContentionTest extends TestCase
         $this->assertContains($archived['status'], [200, 409]);
         $this->assertSame($archived['status'] === 200 ? 'archived' : 'published', $product->fresh()->status->value);
         $this->assertSame($product->sku, $product->fresh()->sku);
+    }
+
+    public function test_simultaneous_starts_for_different_orders_share_the_buyers_reservation_limit(): void
+    {
+        config([
+            'app.url' => 'https://camba.example.test', 'checkout.pickup_address' => 'QA pickup',
+            'mercadopago.access_token' => 'fake-local-test', 'mercadopago.collector_id' => '234',
+            'mercadopago.webhook_secret' => 'local-signature-test', 'mercadopago.live' => false,
+            'mercadopago.checkout_orders' => true,
+        ]);
+        $buyer = User::factory()->create(['role' => 'buyer']);
+        $product = $this->draft(['status' => 'published', 'stock' => 5]);
+        $this->actingAs($buyer, 'web')->withHeader('Origin', 'http://localhost');
+        try {
+            $requests = [];
+            foreach ([1, 2] as $quantity) {
+                $items = [['product_id' => $product->id, 'quantity' => $quantity]];
+                $quote = $this->postJson('/api/v1/checkout/quote', ['items' => $items])->assertOk();
+                $reference = $this->postJson('/api/v1/orders', [
+                    'items' => $items, 'shipping_method' => 'pickup', 'quote_token' => $quote->json('data.shipping_options.0.quote_token'),
+                    'contact' => ['name' => 'QA checkout', 'email' => $buyer->email],
+                ], ['Idempotency-Key' => (string) Str::uuid()])->assertCreated()
+                    ->assertJsonPath('data.reservation_expires_at', null)->json('data.reference');
+                $requests[] = ['POST', "/api/v1/orders/$reference/payments", [], ['Idempotency-Key' => (string) Str::uuid()]];
+            }
+
+            $this->assertSame(5, $product->fresh()->stock);
+            $cartId = Cart::query()->where('user_id', $buyer->id)->sole()->id;
+            $responses = $this->race('carts', $cartId, $requests[0], $requests[1], $buyer);
+            $this->assertEqualsCanonicalizing([201, 409], array_column($responses, 'status'));
+            $reserved = Order::query()->whereNotNull('reservation_expires_at')->sole();
+            $this->assertSame($reserved->id, PaymentAttempt::query()->sole()->order_id);
+            $this->assertSame(5 - $reserved->items()->sole()->quantity, $product->fresh()->stock);
+        } finally {
+            // The historical migrations deliberately refuse to roll back recorded checkout history.
+            $orders = Order::query()->where('user_id', $buyer->id);
+            $ids = $orders->pluck('id');
+            PaymentAttempt::query()->whereIn('order_id', $ids)->delete();
+            DB::table('order_items')->whereIn('order_id', $ids)->delete();
+            $orders->delete();
+        }
     }
 
     public function test_concurrent_appends_and_stale_reorder_preserve_rows_derivatives_and_cover(): void

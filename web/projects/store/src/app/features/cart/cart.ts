@@ -2,13 +2,12 @@ import { DOCUMENT, isPlatformBrowser } from '@angular/common';
 import { Component, computed, DestroyRef, inject, PLATFORM_ID, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { Router, RouterLink } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { apiMessage, CART_CHANGED, formatMoney } from '@camba/shared';
 import { firstValueFrom, map } from 'rxjs';
 import { CatalogCovers } from '../../shared/catalog-covers';
 import { readPublicStoreInfo } from '../../shared/data-access/public-store-info';
 import { ProductPhoto } from '../../shared/product-photo';
-import { OrdersApi } from '../orders/data-access/orders.api';
 import { CartApi } from './data-access/cart.api';
 import { Cart, CartCheckout, CartItem } from './data-access/cart.models';
 
@@ -19,8 +18,6 @@ import { Cart, CartCheckout, CartItem } from './data-access/cart.models';
 })
 export class CartPage {
   private readonly client = inject(CartApi);
-  private readonly orders = inject(OrdersApi);
-  private readonly router = inject(Router);
   private readonly browser = inject(DOCUMENT).defaultView;
   private readonly inBrowser = isPlatformBrowser(inject(PLATFORM_ID));
   private readonly destroyRef = inject(DestroyRef);
@@ -31,8 +28,6 @@ export class CartPage {
   protected readonly error = signal('');
   protected readonly action = signal<number | null>(null);
   protected readonly checkout = signal<CartCheckout | null>(null);
-  protected readonly paymentBusy = signal(false);
-  protected readonly paymentNote = signal('');
   protected readonly quantities = signal<Record<number, number | null>>({});
   protected readonly freeDeliveryMinimum = toSignal(
     readPublicStoreInfo().pipe(map((info) => info?.free_delivery_minimum_cents ?? null)),
@@ -59,7 +54,7 @@ export class CartPage {
 
   private updateCart(cart: Cart) {
     this.items.set(cart.items);
-    this.checkout.set(cart.checkout ?? null);
+    this.checkout.set(cart.checkout?.state === 'paid' ? null : cart.checkout ?? null);
     for (const item of cart.items) if (item.product?.slug) this.covers.load(item.product.slug);
     const previous = this.quantities();
     this.quantities.set(
@@ -84,51 +79,13 @@ export class CartPage {
     }
   }
 
-  protected async resumePayment(checkout: CartCheckout) {
-    if (this.paymentBusy() || this.action() !== null || this.unsaved()) return;
-    this.paymentBusy.set(true);
-    this.error.set('');
-    this.paymentNote.set('');
-    try {
-      const { data } = await firstValueFrom(this.client.resumeCheckout(checkout.reference));
-      this.checkout.set(data);
-      if (data.state === 'paid') await this.router.navigate(['/pedidos', data.reference]);
-      if (data.state === 'ready' && data.checkout_url && new URL(data.checkout_url).protocol === 'https:') {
-        window.location.assign(data.checkout_url);
-      }
-    } catch {
-      await this.refresh(false);
-      this.error.set('No pudimos reabrir el pago. Revisá el estado del carrito antes de continuar.');
-    } finally {
-      this.paymentBusy.set(false);
-    }
-  }
-
-  protected async checkPayment(checkout: CartCheckout) {
-    if (this.paymentBusy() || this.action() !== null) return;
-    this.paymentBusy.set(true);
-    this.paymentNote.set('');
-    this.error.set('');
-    try {
-      await firstValueFrom(this.orders.refreshPayment(checkout.reference));
-      await this.refresh(false);
-      if (this.checkout()?.state === 'checking') {
-        this.paymentNote.set('Solicitamos la verificación. Si todavía no hay novedades, volvé a consultar en un momento.');
-      }
-    } catch {
-      this.error.set('No pudimos consultar el estado del pago. Volvé a intentar.');
-    } finally {
-      this.paymentBusy.set(false);
-    }
-  }
-
   protected setQuantity(id: number, quantity: number | null) {
     this.quantities.update((values) => ({ ...values, [id]: quantity }));
     this.updated.set(false);
   }
 
   protected async save(item: CartItem, remove: boolean) {
-    if (this.action() !== null || this.paymentBusy()) return;
+    if (this.action() !== null) return;
     const id = item.product_id;
     const quantity = this.quantities()[id];
     if (

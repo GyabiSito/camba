@@ -5,7 +5,7 @@ export type FulfilmentStatus = 'unstarted' | 'preparing' | 'ready_for_pickup' | 
 export type FulfilmentStage = Exclude<FulfilmentStatus, 'unstarted'>;
 
 export type Order = {
-  reference: string; status: OrderStatus; created_at: string; reservation_expires_at: string;
+  reference: string; status: OrderStatus; created_at: string; reservation_expires_at: string | null;
   shipping_method: 'pickup' | 'delivery'; fulfilment_status: FulfilmentStatus;
   subtotal_cents: number; shipping_cents: number; total_cents: number;
 };

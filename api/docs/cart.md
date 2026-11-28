@@ -30,7 +30,7 @@ Items are ordered by product ID. Empty carts return `items: []`. A product that 
 
 ## Login and isolation
 
-A line can have `reserved: true` while a checkout holds its inventory. This never exposes another buyer's checkout. The optional `checkout` object shows a matching owner payment as `ready` (can resume) or `checking` (query its status). Resuming requires a buyer session and rechecks ownership, cart identity and quantities without creating a new payment. If approval races with a resume, that response can return `paid` so the client opens the order detail; the cart itself never shows payment confirmation.
+A line can have `reserved: true` while a checkout holds its inventory. This never exposes another buyer's checkout. The optional `checkout` object points to the owner’s open or unverified payment so the buyer can review it. A change to the cart does not hide that payment. Resuming requires a buyer session and rechecks ownership, cart identity and quantities without creating a new payment. If approval races with a resume, that response can return `paid` so the client opens the order detail; the cart itself never shows payment confirmation.
 
 Pending, failed or cancelled payments leave the items in the cart. After verified approval, only the purchased quantities are removed, once. Navigation or removing a cart line does not cancel an open payment or release its stock.
 

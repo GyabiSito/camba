@@ -475,7 +475,7 @@ paths:
                     - { required: [recipient, department_id, locality_id, street, number], not: { required: [phone] } }
       responses:
         '200': { description: Existing same-owner order for a valid same-payload replay }
-        '201': { description: Order snapshot and inventory reservation created; payment is still pending }
+        '201': { description: Order snapshot created; Checkout Pro reserves inventory when payment starts }
         '400': { description: First-party session required }
         '401': { description: Buyer session missing }
         '403': { description: Signed-in account is not a buyer }
@@ -495,8 +495,9 @@ paths:
             This session's private order snapshot. The nullable data.payment_state field
             summarizes verified provider evidence for an unpaid order as pending or rejected,
             without exposing provider IDs. The optional data.payment_rejection fingerprint
-            changes when a new payment is recorded. The optional data.checkout_retryable
-            flag allows a fresh attempt for a released Checkout Pro reservation on this order.
+            changes when a new payment is recorded. For a prepared Checkout Pro order,
+            reservation_expires_at is null until payment starts. The optional
+            data.checkout_restartable flag indicates the buyer can begin a new order from the cart.
             Only data.status paid confirms an order ready for preparation.
         '400': { description: First-party session required }
         '404': { description: 'Missing, foreign, or expired order' }
@@ -505,7 +506,7 @@ paths:
       - { name: reference, in: path, required: true, schema: { type: string, format: uuid } }
     post:
       operationId: startOrderPayment
-      description: Begins or resumes a signed-in buyer's own Checkout Pro attempt. New checkouts can use Orders; existing preferences keep their original protocol. No browser amounts or payment result are accepted.
+      description: Rechecks the signed-in buyer's prepared order and reserves inventory before creating its Checkout Pro attempt. A buyer can hold one unpaid reservation at a time. Repeated requests may return the same open attempt.
       security: [{ sessionCookie: [] }]
       externalDocs: { url: docs/payment-lifecycle.md }
       parameters:
@@ -518,7 +519,7 @@ paths:
         '401': { description: Buyer session missing }
         '403': { description: Signed-in account is not a buyer }
         '404': { description: Order not found for the current session }
-        '409': { description: Order not eligible or provider creation uncertain }
+        '409': { description: Order or stock changed, another payment is open, or provider creation is uncertain }
         '419': { description: Missing or invalid CSRF token }
         '422': { description: Invalid idempotency key }
   /api/v1/orders/{reference}/payments/refresh:

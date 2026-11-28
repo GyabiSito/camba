@@ -54,9 +54,6 @@ class OrderController
             if ($order->wasRecentlyCreated) {
                 DB::afterCommit(static fn () => PaymentLog::write(Level::Info, 'order.created', $correlation, $order->id,
                     status: $order->status->value, reference: $order->reference));
-                if ($order->checkout_managed) {
-                    PaymentLog::transition('checkout.stock_reserved', $order, null, 'reserved');
-                }
             }
 
             return $this->uncacheable((new OrderResource($order->load('items')))->response());

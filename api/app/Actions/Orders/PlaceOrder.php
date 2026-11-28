@@ -64,7 +64,7 @@ class PlaceOrder
             abort_if(! $managed && config('checkout.require_online_payment'), 503, 'El pago en línea no está disponible. Tu carrito no cambió.');
             if ($managed && ($pending = Order::query()->owned($userId, $sessionId)->where('checkout_managed', true)
                 ->where('request_hash', $fingerprint)->whereNull('paid_at')
-                ->whereIn('status', [OrderStatus::PendingPayment, OrderStatus::PaymentExpired])
+                ->where('status', OrderStatus::PendingPayment)
                 ->latest('id')->lockForUpdate()->first())) {
                 return $pending;
             }
@@ -105,14 +105,13 @@ class PlaceOrder
                 'contact' => $contact,
                 'address' => $address,
                 'guest_access_expires_at' => $userId === null ? now()->addHours(config('checkout.guest_access_hours')) : null,
-                'reservation_expires_at' => now()->addMinutes(config($managed
-                    ? 'checkout.checkout_pro_reservation_minutes' : 'checkout.reservation_minutes')),
+                'reservation_expires_at' => $managed ? null : now()->addMinutes(config('checkout.reservation_minutes')),
             ]);
             $order->items()->forceCreateMany($quote['items']);
-            foreach ($quote['items'] as $index => $line) {
-                $products[$index]->decrement('stock', $line['quantity']);
-            }
             if (! $managed) {
+                foreach ($quote['items'] as $index => $line) {
+                    $products[$index]->decrement('stock', $line['quantity']);
+                }
                 $this->notices->created($order);
             }
 

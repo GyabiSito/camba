@@ -309,7 +309,8 @@ class ApplyPaymentEvidence
     private function canRelease(Order $order, ?PaymentAttempt $latest, DateTimeInterface $checkedAt): bool
     {
         if ($order->status !== OrderStatus::PendingPayment || $order->paid_provider_payment_id !== null
-            || $order->stock_released_at !== null || $order->reservation_expires_at->copy()->addMinute()->gt($checkedAt)
+            || $order->stock_released_at !== null || $order->reservation_expires_at === null
+            || $order->reservation_expires_at->copy()->addMinute()->gt($checkedAt)
             || $order->hasPaymentEvidenceConflict()) {
             return false;
         }
@@ -326,6 +327,9 @@ class ApplyPaymentEvidence
 
     private function nextCheck(Order $order, bool $complete, int $failures): ?DateTimeInterface
     {
+        if ($order->reservation_expires_at === null) {
+            return null;
+        }
         if ($order->status === OrderStatus::PendingPayment || ! $complete) {
             return now()->addMinutes(min(30, 2 ** $failures));
         }
