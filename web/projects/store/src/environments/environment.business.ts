@@ -9,6 +9,5 @@ export const business = {
     { label: '099 387 986', href: 'tel:+59899387986' },
   ],
   privacyContact: 'María Valeria Hernández',
-  url: 'https://www.camba.com.uy',
-  instagram: 'https://www.instagram.com/cambalache_colonybengoa/',
+  instagram: 'https://www.instagram.com/camba.com.uy',
 } as const;

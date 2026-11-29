@@ -33,11 +33,10 @@
       <p>{{ description }}</p>
       <dl class="channel-list">
         <div><dt>Correo</dt><dd><a [href]="'mailto:' + business.email">{{ business.email }}</a></dd></div>
-        <div><dt>Teléfonos</dt><dd>
+        <div><dt>Teléfonos</dt><dd class="channel-phones">
           @for (phone of business.phones; track phone.href) { <a [href]="phone.href">{{ phone.label }}</a> }
         </dd></div>
         <div><dt>Domicilio</dt><dd>{{ business.address }}</dd></div>
-        <div><dt>Sitio</dt><dd><a [href]="business.url">{{ business.url }}</a></dd></div>
       </dl>
       <p>También podés consultar las <a routerLink="/preguntas-frecuentes">Preguntas frecuentes</a>.</p>
     </section>
