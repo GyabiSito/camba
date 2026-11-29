@@ -21,6 +21,14 @@ test('store captures real catalog data and offers a visible keyboard skip link',
   await expect(page).toHaveURL(/\/contacto$/);
   await expect(page.getByRole('heading', { name: 'Contactanos', level: 1 })).toBeInViewport();
   await expect(page.getByRole('main').locator('store-contact')).toHaveCount(1);
+  const channels = page.getByRole('region', { name: 'Estamos para ayudarte' });
+  await expect(channels.getByText('Sitio', { exact: true })).toHaveCount(0);
+  await expect(channels.getByRole('link', { name: '4344 2183', exact: true })).toHaveAttribute('href', 'tel:+59843442183');
+  await expect(channels.getByRole('link', { name: '099 387 986', exact: true })).toHaveAttribute('href', 'tel:+59899387986');
+  const [landline, mobile] = await channels.locator('a[href^="tel:"]').evaluateAll(
+    links => links.map(link => link.getBoundingClientRect().toJSON()),
+  );
+  expect(landline.bottom).toBeLessThan(mobile.top);
   await page.goBack();
   await expect(page).toHaveURL(
     (url) => url.pathname === '/tienda' && url.searchParams.get('q') === 'Remera lisa',

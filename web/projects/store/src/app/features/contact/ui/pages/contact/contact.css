@@ -62,6 +62,8 @@
 .channel-list dt { display: flex; flex-direction: column; align-items: center; gap: .55rem; }
 .channel-list svg { flex: none; inline-size: 1.65rem; block-size: 1.65rem; color: var(--home-action); }
 .channel-list > div + div { border-inline-start: 1px solid var(--line); padding-inline-start: .85rem; }
+.channel-phones { display: grid; justify-items: center; gap: .25rem; }
+.channel-phones a { white-space: nowrap; }
 .contact-grid form { margin-block-start: .75rem; }
 .contact-grid fieldset { display: grid; gap: .4rem; min-inline-size: 0; margin: 0; padding: 0; border: 0; }
 .contact-grid label { margin-block-start: .6rem; font-weight: 700; }
@@ -82,8 +84,11 @@
 .contact-grid button { inline-size: 100%; min-block-size: 3rem; margin-block-start: .7rem; }
 .form-error { color: var(--danger); }
 
-@media (max-width: 42rem) {
-  .contact-grid { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 60rem) {
   .channel-list { grid-auto-flow: row; }
   .channel-list > div + div { border-inline-start: 0; padding-inline-start: 0; border-block-start: 1px solid var(--line); padding-block-start: .85rem; }
+}
+
+@media (max-width: 42rem) {
+  .contact-grid { grid-template-columns: minmax(0, 1fr); }
 }

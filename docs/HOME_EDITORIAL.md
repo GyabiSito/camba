@@ -21,7 +21,7 @@ Normal-speed reloads followed by two filter changes are in `web/test-results/hom
 
 If the local home shows a red campaign and broken editorial photos after an asset configuration change, fully restart `npm run start:demo:store`; hot reload is not enough. On the stale process at port 44822, the original `/demo-home/atelier-*.webp` requests returned HTML with status 404. The same URLs returned WebP on a fresh SSR build. All 18 source WebPs were present; no re-export or API change was needed. The home now tries the alternate responsive variant before giving up and compacts sections when a photo has been lost.
 
-Local evidence for this pass is under `web/test-results/home-editorial-polish/`: `before-network.json`, `after-network.json`, before/after viewports and full pages at 1440×900 and 390×844, and `home-motion.mp4`. Playwright walked the page, verified 17 decoded images at 1440, 390 and 320 px, and exercised a synthetic HTML-200 image response, missing images, category/detail navigation, rapid filters, the footer help anchor and reduced motion. No images from the demo are copied into the regular build.
+Local evidence for this pass is under `web/test-results/home-editorial-polish/`: `before-network.json`, `after-network.json`, before/after viewports and full pages at 1440×900 and 390×844, and `home-motion.mp4`. Playwright walked the page, verified 17 decoded images at 1440, 390 and 320 px, and exercised a synthetic HTML-200 image response, missing images, category/detail navigation, rapid filters, the footer help anchor and reduced motion.
 
 The initial Atelier implementation's captures and LCP comparison are under `web/test-results/home-editorial/`; those measurements are historical, not a measurement of this polish.
 
@@ -54,18 +54,17 @@ The current local Camba screen was captured in the same demo checkout before any
 
 ## Photography and publication
 
-All new raster assets are WebP derivatives of original images made with the built-in ImageGen tool. Exact prompts, inputs and crop/resize parameters are in the adjacent `.webp.json` sidecars under `web/projects/store/demo-assets/`. Only demo builds copy `atelier-*.webp`.
+The storefront ships the optimized `atelier-*.webp` files as the default homepage photography, including the smaller responsive variants. Existing `/demo-home/` URLs are used by the storefront and the Admin preview. The adjacent `.webp.json` source notes stay in the repository.
 
 - The wide and portrait hero are separately composed. Category panels and the story use frames from a contact sheet, not reference-site photography. The story's close-ups are crops of its accompanying category frames.
 - The look uses the demo shirt and trouser packshots as garment references. It is an illustration of the combination, not a photograph of live inventory. Exact demo product links require the configured slug **and** corresponding demo cover. Missing pieces fall back to actual category destinations where available.
-- Real mode does not request demo photography or invent product associations. It uses a short brick intro, linked text categories when no editorial photography is available, actual product media on the shelf, and the optional same-product gallery from the existing lookup.
-- Before publication, approve or replace the campaign, category, look and story photography and explicitly confirm the production garment and category associations. Verify the published contact details in store settings; no FAQ, policies or commercial promises were invented.
+- Production uses the Atelier photos with the live catalog. Product cards continue using their actual product photos. The Admin can replace the default images or hide sections through the homepage editor.
 
 ## Editorial closing
 
 The demo's full-bleed mosaic starts immediately after “Texturas y detalles”, with “Ver catálogo” below the Camba lockup on the wine fabric tile. The local Komorebi store's Instagram layout (`fa774fa`) served as a reference; no artwork or code was imported. The first photos contrast with the previous editorial. Camba's three category tiles use current catalog slugs, and the outfit opens the existing “Armá el look” chapter rather than a speculative product link.
 
-The wine fabric is original ImageGen artwork with two responsive WebP sizes. The remaining tiles reframe local demo assets; sidecars beside `atelier-cierre-*` record the new derivatives. The gallery remains demo-only. The warm-paper home footer uses a vertical directory, inspired by the local Komorebi footer and the separate contact group of [Metalúrgica Fabál](https://metalurgicafabal.com.uy/). Help describes price and availability as rendered in the product detail and delivery choices as rendered before order confirmation. A contact column is only rendered when store settings supply a phone or email. No Instagram, legal, or pre-purchase policy routes were configured in this storefront.
+The wine fabric is original ImageGen artwork with two responsive WebP sizes. The remaining tiles reframe local demo assets; sidecars beside `atelier-cierre-*` record the new derivatives. The gallery follows the published homepage configuration. The warm-paper home footer uses a vertical directory, inspired by the local Komorebi footer and the separate contact group of [Metalúrgica Fabál](https://metalurgicafabal.com.uy/). Help describes price and availability as rendered in the product detail and delivery choices as rendered before order confirmation. A contact column is only rendered when store settings supply a phone or email. No Instagram, legal, or pre-purchase policy routes were configured in this storefront.
 
 Current captures of the footer directory are saved locally under `web/test-results/home-footer-directory/`. The preceding purchase panel is in `web/test-results/home-footer-layout/`.
 
