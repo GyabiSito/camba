@@ -1,6 +1,36 @@
 import { expect, test } from '@playwright/test';
 import { fixtureCatalog } from './fixtures/store-products';
 
+test('product recommendations stay below the detail and refresh when a card is opened', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/producto/remera-lisa?category=remeras');
+
+  const related = page.getByRole('region', { name: 'Productos relacionados' });
+  await expect(page.getByRole('heading', { level: 1, name: 'Remera lisa' })).toBeVisible();
+  await expect(related.getByRole('link', { name: 'Remera con bolsillo', exact: true })).toBeVisible();
+  await expect(related.getByRole('link', { name: 'Remera lisa', exact: true })).toHaveCount(0);
+  await expect(related.getByRole('link', { name: 'Pantalón recto', exact: true })).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await expect(related.getByRole('list')).toHaveCSS('grid-template-columns', /^[\d.]+px [\d.]+px$/);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(related.getByRole('list')).toHaveCSS('grid-template-columns', /^(?:[\d.]+px ){3}[\d.]+px$/);
+
+  await related.getByRole('link', { name: 'Remera con bolsillo', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Remera con bolsillo' })).toBeVisible();
+  await expect(related.getByRole('link', { name: 'Remera lisa', exact: true })).toBeVisible();
+  await expect(related.getByRole('link', { name: 'Remera con bolsillo', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Volver a la tienda' })).toHaveAttribute('href', '/tienda?category=remeras');
+
+  await page.route('**/api/v1/products/remera-lisa/related', (route) => route.fulfill({ status: 503 }));
+  const failedRecommendations = page.waitForResponse((response) => response.url().endsWith('/products/remera-lisa/related'));
+  await related.getByRole('link', { name: 'Remera lisa', exact: true }).click();
+  expect((await failedRecommendations).status()).toBe(503);
+  await expect(page.getByRole('heading', { level: 1, name: 'Remera lisa' })).toBeVisible();
+  await expect(related).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Agregar al carrito' })).toBeVisible();
+});
+
 test('renders the public catalog on the server and preserves selection across the mobile browse flow', async ({
   page,
   request,

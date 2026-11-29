@@ -193,6 +193,16 @@
         </dl>
       </div>
     </article>
+    @if (relatedProducts().length) {
+      <section class="related" aria-labelledby="related-products-title">
+        <h2 id="related-products-title">Productos relacionados</h2>
+        <store-product-grid
+          class="catalog-products"
+          [products]="relatedProducts()"
+          [query]="catalogQuery()"
+        />
+      </section>
+    }
   } @else {
     <section class="surface detail-error" aria-labelledby="detail-error-title">
       @if (result().kind === 'missing') {

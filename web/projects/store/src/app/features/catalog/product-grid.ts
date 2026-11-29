@@ -32,7 +32,7 @@ import { ProductPhoto } from '../../shared/product-photo';
             <p class="classification">
               {{ product.category.name }}
               @if (product.brand; as brand) {
-                Â· {{ brand.name }}
+                · {{ brand.name }}
               }
             </p>
             <p class="price">{{ money(product.price_cents) }}</p>

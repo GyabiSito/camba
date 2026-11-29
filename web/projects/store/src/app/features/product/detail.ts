@@ -6,15 +6,18 @@ import {
   Component,
   computed,
   DOCUMENT,
+  afterNextRender,
   inject,
   linkedSignal,
+  signal,
 } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { apiMessage, CART_CHANGED, formatMoney } from '@camba/shared';
-import { firstValueFrom, map } from 'rxjs';
+import { ApiClient, apiMessage, CART_CHANGED, formatMoney } from '@camba/shared';
+import { catchError, firstValueFrom, map, of, startWith, switchMap } from 'rxjs';
 import { CartApi, type Cart, type CartItem } from '../cart';
 import { catalogParams, readCatalogQuery } from '../catalog';
+import { ProductGrid } from '../catalog/product-grid';
 import type { PageResult } from '../../shared/page-result';
 import type { StoreProduct as Product } from '@camba/shared';
 import { ProductPhoto } from '../../shared/product-photo';
@@ -32,7 +35,7 @@ type Confirmation = {
 
 @Component({
   selector: 'store-product',
-  imports: [RouterLink, ProductPhoto],
+  imports: [RouterLink, ProductPhoto, ProductGrid],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './detail.html',
   styleUrls: ['./detail.css', './cart-dialog.css'],
@@ -51,10 +54,12 @@ export class StoreProduct {
     const result = this.result();
     return result.kind === 'ready' ? result.data : undefined;
   });
-  protected readonly backParams = toSignal(
-    this.route.queryParamMap.pipe(map((params) => catalogParams(readCatalogQuery(params)))),
+  protected readonly catalogQuery = toSignal(
+    this.route.queryParamMap.pipe(map(readCatalogQuery)),
     { requireSync: true },
   );
+  protected readonly backParams = computed(() => catalogParams(this.catalogQuery()));
+  protected readonly relatedProducts = signal<Product[]>([]);
   protected readonly activePhoto = linkedSignal({ source: this.product, computation: () => 0 });
   protected readonly quantity = linkedSignal({
     source: this.product,
@@ -94,6 +99,20 @@ export class StoreProduct {
   }
 
   constructor() {
+    const api = inject(ApiClient);
+    const slug = computed(() => this.product()?.slug);
+    const related = toObservable(slug).pipe(
+      switchMap((slug) => slug
+        ? api.publicGet<{ data: Product[] }>(`/api/v1/products/${slug}/related`).pipe(
+            map(({ data }) => data),
+            catchError(() => of([])),
+            startWith([]),
+          )
+        : of([])),
+      takeUntilDestroyed(),
+    );
+    afterNextRender(() => related.subscribe((products) => this.relatedProducts.set(products)));
+
     useStoreMeta(() => {
       const product = this.product();
       if (product) {

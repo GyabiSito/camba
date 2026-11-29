@@ -995,6 +995,16 @@ paths:
       responses:
         '200': { description: Published product }
         '404': { description: Product does not exist or is not published }
+  /api/v1/products/{slug}/related:
+    parameters:
+      - { name: slug, in: path, required: true, schema: { type: string } }
+    get:
+      operationId: getRelatedProducts
+      description: Returns up to four other published products, chosen randomly within each group in order of matching category, matching brand, and the remaining catalog.
+      externalDocs: { url: docs/catalog.md }
+      responses:
+        '200': { description: Product cards with at most one cover image each }
+        '404': { description: Product does not exist or is not published }
   /api/v1/categories:
     get:
       operationId: listActiveCategories

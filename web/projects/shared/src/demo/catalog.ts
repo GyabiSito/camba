@@ -106,6 +106,17 @@ export function demoCatalog(path: string, query: URLSearchParams, admin: boolean
     }
     const item = published.find(product => path === `products/${product.slug}`);
     if (item) return { data: publicProduct(item) };
+
+    const source = published.find(product => path === `products/${product.slug}/related`);
+    if (source) {
+      const priority = (product: typeof source) => {
+        if (product.category.id === source.category.id) return 0;
+        return source.brand && source.brand.id === product.brand?.id ? 1 : 2;
+      };
+      const related = published.filter(product => product.id !== source.id)
+        .sort((a, b) => priority(a) - priority(b)).slice(0, 4);
+      return { data: related.map(product => publicProduct(product, product.images.slice(0, 1))) };
+    }
   }
   return undefined;
 }

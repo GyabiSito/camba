@@ -157,6 +157,18 @@ h1 {
   text-align: right;
   overflow-wrap: anywhere;
 }
+.related {
+  margin-block-start: clamp(2rem, 5vw, 4rem);
+  padding-block-start: clamp(1.25rem, 3vw, 2rem);
+  border-top: 1px solid var(--line);
+}
+.related h2 {
+  margin: 0 0 1.25rem;
+  font-family: var(--display, Georgia, serif);
+  font-size: clamp(1.65rem, 3vw, 2.5rem);
+  line-height: 1.15;
+  letter-spacing: -0.025em;
+}
 .detail-error {
   padding: clamp(1rem, 4vw, 3rem);
 }

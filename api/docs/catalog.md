@@ -8,6 +8,7 @@ All paths below are relative to `/api/v1`. Requests and responses use JSON. Coll
 | --- | --- |
 | `GET /products` | Published products, including sold-out products. |
 | `GET /products/{slug}` | One published product; unknown, draft, and archived slugs all return 404. |
+| `GET /products/{slug}/related` | Up to four other published products with their covers. Picks randomly within each group: same category, then same brand, then the rest of the catalog. A nonpublic or unknown source slug returns 404. |
 | `GET /categories`, `GET /brands` | Active classifications for filter controls. |
 
 For example, `GET /products?q=glass&category=home&brand=senda&sort=price_asc&per_page=12&page=2` searches product names and SKUs. The category and brand filters use slugs and combine with the search. Sort choices are `newest` (default, highest created ID first), `name`, `price_asc`, and `price_desc`. The default page size is 24; callers can request 1–100. Invalid parameters return 422.

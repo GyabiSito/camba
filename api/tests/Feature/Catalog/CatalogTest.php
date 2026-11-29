@@ -3,6 +3,9 @@
 namespace Tests\Feature\Catalog;
 
 use App\Models\Admin;
+use App\Models\Brand;
+use App\Models\Category;
+use App\Models\Product;
 use App\Models\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -77,6 +80,47 @@ class CatalogTest extends TestCase
             ->assertJsonPath('data.images.0.alt', 'Test photo');
         foreach ([$draft['slug'], $archive['slug'], 'missing-product'] as $slug) {
             $this->getJson("/api/v1/products/$slug")->assertNotFound();
+        }
+    }
+
+    public function test_related_products_fill_four_places_by_category_then_brand_then_catalog(): void
+    {
+        $category = Category::create(['name' => 'Camisas', 'slug' => 'camisas', 'active' => true]);
+        $other = Category::create(['name' => 'Remeras', 'slug' => 'remeras', 'active' => true]);
+        $brand = Brand::create(['name' => 'Senda', 'slug' => 'senda', 'active' => true]);
+        $create = fn (string $slug, array $fields = []) => Product::forceCreate([
+            'name' => $slug, 'sku' => $slug, 'slug' => $slug, 'status' => 'published',
+            'price_cents' => 10000, 'stock' => 1, 'category_id' => $category->id, 'brand_id' => $brand->id,
+            ...$fields,
+        ]);
+
+        $product = $create('camisa-original');
+        $endpoint = "/api/v1/products/$product->slug/related";
+        $this->getJson($endpoint)->assertOk()->assertJsonPath('data', []);
+
+        $sameCategory = $create('camisa-otra', ['brand_id' => null, 'stock' => 0]);
+        $sameCategory->images()->create(['path' => 'products/cover.webp', 'position' => 0]);
+        $sameCategory->images()->create(['path' => 'products/detail.webp', 'position' => 1]);
+        $both = $create('camisa-senda');
+        $sameBrand = $create('remera-senda', ['category_id' => $other->id]);
+        $fallback = $create('remera-lisa', ['category_id' => $other->id, 'brand_id' => null]);
+        $otherFallback = $create('remera-rayada', ['category_id' => $other->id, 'brand_id' => null]);
+        $create('camisa-borrador', ['status' => 'draft']);
+        $create('camisa-archivada', ['status' => 'archived']);
+
+        $results = $this->getJson($endpoint)->assertOk()->assertJsonCount(4, 'data')->json('data');
+        $ids = array_column($results, 'id');
+        $this->assertEqualsCanonicalizing([$sameCategory->id, $both->id], array_slice($ids, 0, 2));
+        $this->assertSame($sameBrand->id, $ids[2]);
+        $this->assertContains($ids[3], [$fallback->id, $otherFallback->id]);
+        $card = collect($results)->firstWhere('id', $sameCategory->id);
+        $this->assertFalse($card['in_stock']);
+        $this->assertCount(1, $card['images']);
+        $this->assertStringEndsWith('/products/cover.webp', $card['images'][0]['url']);
+        $this->assertArrayNotHasKey('status', $card);
+
+        foreach (['camisa-borrador', 'camisa-archivada', 'camisa-inexistente'] as $slug) {
+            $this->getJson("/api/v1/products/$slug/related")->assertNotFound();
         }
     }
 

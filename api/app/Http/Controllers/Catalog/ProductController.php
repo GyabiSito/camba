@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Catalog;
 
+use App\Actions\Catalog\FindRelatedProducts;
 use App\Actions\Catalog\SaveProductAction;
 use App\Enums\ProductStatus;
 use App\Http\Requests\Catalog\BrowseProductsRequest;
@@ -21,7 +22,7 @@ class ProductController
     public function index(BrowseProductsRequest $request): AnonymousResourceCollection
     {
         $filters = $request->validated();
-        $query = Product::query()->with(['category', 'brand', 'images' => fn (HasMany $relation) => $relation->limit(1)]);
+        $query = Product::query()->with($this->cardRelations());
 
         if (! $request->routeIs('admin.catalog.*')) {
             $query->published();
@@ -62,6 +63,11 @@ class ProductController
         return new ProductResource(Product::query()->published()->with(self::RELATIONS)->where('slug', $slug)->firstOrFail());
     }
 
+    public function related(string $slug, FindRelatedProducts $find): AnonymousResourceCollection
+    {
+        return ProductResource::collection($find->execute($slug)->load($this->cardRelations()));
+    }
+
     public function show(string $product): ProductResource
     {
         // Resolve the ID after authorization; implicit model binding would run before the admin gate.
@@ -95,5 +101,10 @@ class ProductController
     public function archive(string $product, SaveProductAction $save): ProductResource
     {
         return new ProductResource($save->update($product, [], ProductStatus::Archived)->load(self::RELATIONS));
+    }
+
+    private function cardRelations(): array
+    {
+        return ['category', 'brand', 'images' => fn (HasMany $relation) => $relation->limit(1)];
     }
 }
