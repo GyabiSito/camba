@@ -87,12 +87,14 @@ apply 10 "api=$api"
 test "$feed_count" -eq "$(wc -l < "$DOCKER_LOG")"
 
 > "$DOCKER_LOG"
-apply 12 "store=$store2"
+apply 12 "api=$api" "store=$store2" "admin=$admin"
 grep -q '^pull store |' "$DOCKER_LOG"
 grep -q '^up -d --no-deps --wait --wait-timeout 120 store |' "$DOCKER_LOG"
 ! grep -qE '^(--profile release|pull api|up .*admin) ' "$DOCKER_LOG"
 grep -qx "CAMBA_API_IMAGE=$api" "$CAMBA_RELEASE_DIR/current.env"
 grep -qx "CAMBA_STORE_IMAGE=$store" "$CAMBA_RELEASE_DIR/previous.env"
+grep -qx 'CAMBA_API_SEQUENCE=12' "$CAMBA_RELEASE_DIR/current.env"
+grep -qx 'CAMBA_ADMIN_SEQUENCE=12' "$CAMBA_RELEASE_DIR/current.env"
 
 > "$DOCKER_LOG"
 export FAIL_NEXT_UP="$work/fail-once"
@@ -128,4 +130,12 @@ touch "$HOLD_STORE_UP.release"
 wait "$first" "$second"
 grep -qx "CAMBA_STORE_IMAGE=$store3" "$CAMBA_RELEASE_DIR/current.env"
 grep -qx "CAMBA_ADMIN_IMAGE=$admin2" "$CAMBA_RELEASE_DIR/current.env"
+
+feed_count=$(wc -l < "$DOCKER_LOG")
+cp "$CAMBA_RELEASE_DIR/previous.env" "$work/previous-copy.env"
+apply 16 "api=$api" "store=$store3" "admin=$admin2"
+apply 15 "api=$api2" "store=$store2" "admin=$admin"
+test "$feed_count" -eq "$(wc -l < "$DOCKER_LOG")"
+cmp "$CAMBA_RELEASE_DIR/previous.env" "$work/previous-copy.env"
+test "$(grep -c '_SEQUENCE=16$' "$CAMBA_RELEASE_DIR/current.env")" -eq 3
 printf 'selective release, concurrent lock, stale skip, rollback, and input validation passed\n'

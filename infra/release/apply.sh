@@ -69,6 +69,7 @@ fi
 
 services=()
 api_changed=false
+manifest_changed=false
 for kind in "${components[@]}"; do
   ref=${requested[$kind]:-}
   [[ -n $ref ]] || continue
@@ -81,14 +82,17 @@ for kind in "${components[@]}"; do
     [[ $ref == "${images[$kind]}" ]] || fail "release sequence already points at another $kind digest"
     continue
   fi
+  previous_image=${images[$kind]:-}
   images[$kind]=$ref
   sequences[$kind]=$sequence
+  manifest_changed=true
+  [[ $ref != "$previous_image" ]] || continue
   case "$kind" in
     api) api_changed=true; services+=(api api-fpm worker scheduler);;
     *) services+=("$kind");;
   esac
 done
-(( ${#services[@]} > 0 )) || exit 0
+$manifest_changed || exit 0
 for kind in "${components[@]}"; do
   [[ -n ${images[$kind]:-} ]] || fail 'first release must supply api, store, and admin'
 done
@@ -100,6 +104,11 @@ if [[ -f $current ]]; then cp -- "$current" "$old"; fi
 for kind in "${components[@]}"; do
   printf 'CAMBA_%s_IMAGE=%s\nCAMBA_%s_SEQUENCE=%s\n' "${kind^^}" "${images[$kind]}" "${kind^^}" "${sequences[$kind]}" >>"$next"
 done
+if (( ${#services[@]} == 0 )); then
+  mv -f -- "$next" "$current"
+  printf 'Recorded release %s, images already current\n' "$sequence"
+  exit 0
+fi
 
 compose() (
   local manifest=$1

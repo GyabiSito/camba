@@ -5,7 +5,7 @@ The release executor is for automated deployment on Linux. Do not invoke it manu
 ## Inputs
 
 - A stable, increasing integer from the **same publishing workflow** (for example, its GitHub run number). Retries reuse that sequence and the same image digests.
-- Each changed component's tested image as `api=registry/name@sha256:…`, `store=…`, or `admin=…`. The first release needs all three digests. Publishing must not use mutable tags as deployment inputs.
+- The workflow passes the three tested image digests as `api=registry/name@sha256:…`, `store=…` and `admin=…`. The first release needs all three. The executor also accepts selective inputs for compatibility with earlier releases.
 - `CAMBA_RELEASE_DIR`: an absolute protected, persistent directory on the release filesystem. It contains the lock, `current.env` and `previous.env`, never provider secrets.
 - `CAMBA_RUNTIME_ENV_FILE`: an absolute path to the separate protected Compose runtime settings. Configure provider secrets and backup prerequisites as in [backend operations](OPERATIONS_BACKEND.md).
 - `CAMBA_COMPOSE_FILE`: absolute path to the approved release Compose file. Export `CAMBA_COMPOSE_PROJECT` explicitly in the launcher for the new file. The executor uses it for both Compose interpolation and `--project-name`, including automatic image rollback. For direct Compose commands, export the approved name and pass `-p "$CAMBA_COMPOSE_PROJECT"`; do not hard-code it again. Use `camba` only if free. An unchanged executor invocation with no project is still supported when the installed old file declares the original `name: camba-v2`; it keeps targeting that old project. See the [upgrade order and rollback](TECHNICAL_NAMESPACE_CUTOVER.md#vps-cutover--not-executed-from-development).
@@ -16,10 +16,10 @@ The release account needs Docker Compose with `up --wait`, Bash, and `flock`. St
 ## What it does
 
 1. Serializes all executions under one persistent lock and ignores older per-component releases.
-2. Validates Compose and pulls only affected services at their digest; there is no build on the host.
+2. Compares incoming digests with the active manifest. Identical images advance the release sequence without a pull, migration or restart. Changed services use the validated Compose configuration and their supplied digests.
 3. Runs the isolated one-shot migration only for API changes.
 4. Applies the affected services with `--no-deps` and waits for their configured health checks. On failure it attempts to restore their prior images without reversing database migrations.
-5. Atomically replaces the current version manifest after successful service checks. The previous manifest preserves the rollback reference. A failed first release has no previous image; inspect isolated services before retrying.
+5. Atomically replaces the current version manifest after successful service checks. The previous manifest preserves the last image set for rollback, even if a later release contains only documentation changes. A failed first release has no previous image; inspect isolated services before retrying.
 
 The check in `infra/release/apply.test.sh` uses a fake Docker CLI in a temporary directory. It verifies rejection of a new release with no project before any Docker call, the legacy fallback, and the same project and overlay on release and rollback. It also covers exact service selection, a stale release, migration behavior and validation of immutable references. It does not demonstrate a real edge deployment, backup/restore, or a healthy all-service Compose release.
 
@@ -29,7 +29,9 @@ Ship the API and Admin image together for the authentication cutover. Set `CAMBA
 
 ## GitHub and edge prerequisites
 
-`.github/workflows/checks.yml` validates the selected components and always resolves the required aggregate. On a successful main push, repository variable `CAMBA_RELEASE_ENABLED=true` opts into GHCR publication and wire-up; leave it unset until UI and deployment acceptance are complete. The publish job validates each affected local image before pushing its SHA tag, then hands the resulting digest to the deploy job. No image is rebuilt on the server.
+`.github/workflows/checks.yml` validates pull requests and always reports the required aggregate. With repository variable `CAMBA_RELEASE_ENABLED=true`, a push to `main` runs the full checks, publishes changed components to GHCR, tags the tested commit and deploys in the same workflow. Leave the flag unset or `false` until the VPS is prepared. The first release builds all three images. Later builds compare with the last recorded release and reuse digests for unchanged components.
+
+The annotated Git tag uses `v2.0.<GitHub run number>`. Its message records `commit`, `api`, `store` and `admin` on separate lines. `git show --no-patch v2.0.42` displays the manifest for that version. The deploy job uses those recorded digests and reports the tag in the run summary. A tag identifies a release candidate. Deployment success is recorded in the `camba-production` environment. Retrying the same run after tagging reuses the recorded images. Install the current `infra/release/apply.sh` on the VPS so full manifests still update only services whose digests changed.
 
 Protect the `camba-production` GitHub environment. Supply secrets `CAMBA_DEPLOY_TARGET` (restricted SSH account at a DNS hostname), `CAMBA_DEPLOY_KEY` (dedicated private key), `CAMBA_DEPLOY_KNOWN_HOSTS` (verified exact host key); optional environment variable `CAMBA_DEPLOY_PORT` defaults to 22. Give the server pull-only GHCR access to the three images. Place this repository's executor and Compose files in an operator-owned release directory, and provide `/usr/local/bin/camba-ci-release` as the restricted entry point that sets the above paths and forwards the validated arguments to the executor. Pin the authorized deploy key to that command and forbid agent forwarding, PTY and arbitrary port forwarding. Changes to the executor or edge configuration require the site's controlled bootstrap/configuration procedure; app deploys alone do not overwrite those files.
 

@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'camba-main-release' || format('camba-checks-{0}', github.run_id) }}
+  queue: max
+
 jobs:
   changes:
     runs-on: ubuntu-24.04
@@ -25,7 +29,7 @@ jobs:
           persist-credentials: false
       - id: scope
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before || 'unknown' }}
+          BASE: ${{ github.event_name == 'push' && vars.CAMBA_RELEASE_ENABLED == 'true' && 'unknown' || github.event.pull_request.base.sha || github.event.before || 'unknown' }}
         run: bash infra/ci/changes.sh "$BASE" HEAD >> "$GITHUB_OUTPUT"
 
   api:
@@ -160,6 +164,7 @@ jobs:
             exit 1
           fi
       - run: bash infra/ci/checks.test.sh
+      - run: bash infra/ci/release-tag.test.sh
       - run: bash infra/release/apply.test.sh
 
   required:
@@ -182,8 +187,8 @@ jobs:
         run: bash infra/ci/required.sh
 
   publish:
-    needs: [changes, required]
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CAMBA_RELEASE_ENABLED == 'true' && (needs.changes.outputs.api == 'true' || needs.changes.outputs.store == 'true' || needs.changes.outputs.admin == 'true') }}
+    needs: required
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CAMBA_RELEASE_ENABLED == 'true' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -195,31 +200,64 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - id: plan
+        run: bash infra/ci/release-tag.sh plan >> "$GITHUB_OUTPUT"
       - id: images
         name: Verify and publish only changed images
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          API_NEEDED: ${{ needs.changes.outputs.api }}
-          STORE_NEEDED: ${{ needs.changes.outputs.store }}
-          ADMIN_NEEDED: ${{ needs.changes.outputs.admin }}
+          API_NEEDED: ${{ steps.plan.outputs.api_needed }}
+          STORE_NEEDED: ${{ steps.plan.outputs.store_needed }}
+          ADMIN_NEEDED: ${{ steps.plan.outputs.admin_needed }}
+          API_IMAGE: ${{ steps.plan.outputs.api }}
+          STORE_IMAGE: ${{ steps.plan.outputs.store }}
+          ADMIN_IMAGE: ${{ steps.plan.outputs.admin }}
         run: |
           set -euo pipefail
-          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          if [[ $API_NEEDED == true || $STORE_NEEDED == true || $ADMIN_NEEDED == true ]]; then
+            printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          fi
           for component in api store admin; do
             flag="${component^^}_NEEDED"
-            [ "${!flag}" = true ] || continue
-            repository="ghcr.io/${GITHUB_REPOSITORY,,}-$component"
-            tag="$repository:$GITHUB_SHA"
-            bash infra/ci/build-image.sh "$component" "$tag"
-            docker push "$tag"
-            ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$tag" | grep -F "$repository@sha256:")
+            name="${component^^}_IMAGE"
+            ref=${!name}
+            if [[ ${!flag} == true ]]; then
+              repository="ghcr.io/${GITHUB_REPOSITORY,,}-$component"
+              tag="$repository:$GITHUB_SHA"
+              bash infra/ci/build-image.sh "$component" "$tag"
+              docker push "$tag"
+              ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$tag" | grep -F "$repository@sha256:")
+            fi
             [[ $ref =~ ^ghcr\.io/[a-z0-9_.-]+/[a-z0-9_.-]+@sha256:[0-9a-f]{64}$ ]]
             printf '%s=%s\n' "$component" "$ref" >> "$GITHUB_OUTPUT"
           done
 
-  deploy:
+  tag:
     needs: publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      api: ${{ steps.tag.outputs.api }}
+      store: ${{ steps.tag.outputs.store }}
+      admin: ${{ steps.tag.outputs.admin }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+      - id: tag
+        name: Tag the tested commit with its image digests
+        env:
+          API_IMAGE: ${{ needs.publish.outputs.api }}
+          STORE_IMAGE: ${{ needs.publish.outputs.store }}
+          ADMIN_IMAGE: ${{ needs.publish.outputs.admin }}
+        run: bash infra/ci/release-tag.sh record >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: tag
     runs-on: ubuntu-24.04
     permissions: {}
     environment: camba-production
@@ -230,22 +268,22 @@ jobs:
           DEPLOY_KEY: ${{ secrets.CAMBA_DEPLOY_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.CAMBA_DEPLOY_KNOWN_HOSTS }}
           DEPLOY_PORT: ${{ vars.CAMBA_DEPLOY_PORT || '22' }}
-          API_IMAGE: ${{ needs.publish.outputs.api }}
-          STORE_IMAGE: ${{ needs.publish.outputs.store }}
-          ADMIN_IMAGE: ${{ needs.publish.outputs.admin }}
+          VERSION: ${{ needs.tag.outputs.version }}
+          API_IMAGE: ${{ needs.tag.outputs.api }}
+          STORE_IMAGE: ${{ needs.tag.outputs.store }}
+          ADMIN_IMAGE: ${{ needs.tag.outputs.admin }}
         run: |
           set -euo pipefail
+          [[ $VERSION == "v2.0.$GITHUB_RUN_NUMBER" ]]
           [[ $DEPLOY_TARGET =~ ^[a-zA-Z_][a-zA-Z0-9_-]*@[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
           [[ $DEPLOY_PORT =~ ^[0-9]{1,5}$ && -n $DEPLOY_KEY && -n $DEPLOY_KNOWN_HOSTS ]]
           args=()
           for component in api store admin; do
             name="${component^^}_IMAGE"
             ref="${!name}"
-            [[ -n $ref ]] || continue
             [[ $ref =~ ^ghcr\.io/[a-z0-9_.-]+/[a-z0-9_.-]+@sha256:[0-9a-f]{64}$ ]]
             args+=("$component=$ref")
           done
-          (( ${#args[@]} > 0 ))
           umask 077
           private=$(mktemp -d)
           trap 'rm -f -- "$private/key" "$private/known_hosts"; rmdir -- "$private"' EXIT
@@ -254,3 +292,4 @@ jobs:
           ssh -p "$DEPLOY_PORT" -i "$private/key" -o IdentitiesOnly=yes -o BatchMode=yes \
             -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$private/known_hosts" \
             "$DEPLOY_TARGET" /usr/local/bin/camba-ci-release "$GITHUB_RUN_NUMBER" "${args[@]}"
+          printf 'Release tag: %s\n' "$VERSION" >> "$GITHUB_STEP_SUMMARY"
