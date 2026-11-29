@@ -6,8 +6,6 @@ use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1/auth')->group(function (): void {
     Route::post('register', [AuthController::class, 'register'])->middleware('throttle:register');
-    Route::post('email/request-verification', [AuthController::class, 'requestVerification'])
-        ->middleware('throttle:verification-request');
     Route::post('login', [AuthController::class, 'login'])->middleware('throttle:login');
     Route::post('forgot-password', [PasswordController::class, 'requestLink'])->middleware('throttle:password-reset');
     Route::post('reset-password', [PasswordController::class, 'reset'])->middleware('throttle:password-reset');
@@ -15,9 +13,9 @@ Route::prefix('v1/auth')->group(function (): void {
     Route::middleware('auth:sanctum')->group(function (): void {
         Route::get('me', [AuthController::class, 'me']);
         Route::post('logout', [AuthController::class, 'logout']);
-        Route::post('email/verification-notification', [AuthController::class, 'resendVerification'])
-            ->middleware('throttle:verification-notification');
     });
+    Route::post('email/verification-notification', [AuthController::class, 'resendVerification'])
+        ->middleware(['auth:web', 'can:camba-buyer', 'throttle:verification-notification']);
 });
 
 require __DIR__.'/account.php';

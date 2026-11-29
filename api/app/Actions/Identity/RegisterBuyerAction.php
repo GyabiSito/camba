@@ -23,7 +23,6 @@ class RegisterBuyerAction
             if (! $user->wasRecentlyCreated) {
                 return null;
             }
-            $user->forceFill(['requires_verified_email' => true])->save();
 
             // The existing scheduler queues the welcome only after this transaction commits.
             CommerceNotice::query()->createOrFirst(['dedup_key' => 'mail:buyer_welcome:user:'.$user->id], [

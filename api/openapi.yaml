@@ -18,7 +18,7 @@ paths:
   /api/v1/auth/register:
     post:
       operationId: registerBuyer
-      description: Accepts a first-party registration request without disclosing whether the email already exists. New buyers verify their email before signing in.
+      description: Accepts a first-party registration request without disclosing whether the email already exists. Buyers verify their email before adding items to the cart or ordering.
       requestBody:
         required: true
         content:
@@ -42,7 +42,7 @@ paths:
   /api/v1/auth/login:
     post:
       operationId: signIn
-      description: First-party browser session only. Send the stateful origin and CSRF header with the cookie.
+      description: First-party browser session only. Unverified buyers can sign in and request verification from their account. Send the stateful origin and CSRF header with the cookie.
       requestBody:
         required: true
         content:
@@ -179,25 +179,6 @@ paths:
         '419': { description: Missing or invalid CSRF token }
         '429': { description: Too many requests }
         '503': { description: Queue unavailable; retry later }
-  /api/v1/auth/email/request-verification:
-    post:
-      operationId: requestSignupVerification
-      description: Accepts a first-party verification request. Only unverified buyers can receive an email.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [email]
-              properties:
-                email: { type: string, format: email, maxLength: 254 }
-      responses:
-        '202': { description: Request accepted }
-        '400': { description: First-party session is unavailable }
-        '419': { description: Missing or invalid CSRF token }
-        '422': { description: Invalid email format }
-        '429': { description: Too many requests }
   /api/v1/account/profile:
     get:
       operationId: getAccountProfile
@@ -364,7 +345,7 @@ paths:
                           checkout_url: { type: [string, 'null'], format: uri }
         '400': { description: First-party session required }
         '401': { description: Buyer session missing }
-        '403': { description: Signed-in account is not a buyer }
+        '403': { description: Buyer access and verified email required }
         '404': { description: Checkout does not belong to the active cart and owner }
         '409': { description: Cart contents changed or the checkout is no longer resumable }
         '419': { description: Missing or invalid CSRF token }
@@ -379,7 +360,7 @@ paths:
         '200': { $ref: '#/components/responses/CartEnvelope' }
         '400': { description: First-party session required }
         '401': { description: Buyer session missing }
-        '403': { description: Signed-in account is not a buyer }
+        '403': { description: Buyer access and verified email required }
         '404': { description: Product does not exist or is not published }
         '419': { description: Missing or invalid CSRF token }
         '422': { description: Insufficient stock for another unit }
@@ -400,7 +381,7 @@ paths:
         '200': { $ref: '#/components/responses/CartEnvelope' }
         '400': { description: First-party session required }
         '401': { description: Buyer session missing }
-        '403': { description: Signed-in account is not a buyer }
+        '403': { description: Buyer access and verified email required }
         '404': { description: Product does not exist or is not published }
         '419': { description: Missing or invalid CSRF token }
         '422': { description: Invalid quantity or insufficient stock }
@@ -478,7 +459,7 @@ paths:
         '201': { description: Order snapshot created; Checkout Pro reserves inventory when payment starts }
         '400': { description: First-party session required }
         '401': { description: Buyer session missing }
-        '403': { description: Signed-in account is not a buyer }
+        '403': { description: Buyer access and verified email required }
         '409': { description: 'Quote changed, idempotency conflict, or stale session' }
         '419': { description: Missing or invalid CSRF token }
         '422': { description: Invalid input or unavailable products/shipping }
@@ -517,7 +498,7 @@ paths:
         '202': { description: Checkout creation in progress }
         '400': { description: First-party session required }
         '401': { description: Buyer session missing }
-        '403': { description: Signed-in account is not a buyer }
+        '403': { description: Buyer access and verified email required }
         '404': { description: Order not found for the current session }
         '409': { description: Order or stock changed, another payment is open, or provider creation is uncertain }
         '419': { description: Missing or invalid CSRF token }

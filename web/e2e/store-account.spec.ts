@@ -59,20 +59,39 @@ async function deliveredLink(
   return { id, link };
 }
 
-test('registration uses neutral messaging and an unverified buyer can request another link', async ({ page }) => {
+test('registration is neutral and the signed-in buyer verifies their email before shopping', async ({ page }) => {
   const email = 'registro@camba.test';
   await register(page, email);
   const message = await page.getByRole('status').textContent();
   await register(page, email);
   await expect(page.getByRole('status')).toHaveText(message!);
+  const resendButton = page.getByRole('button', { name: 'Reenviar correo de verificación' });
+  await expect(page.getByRole('button', { name: /verificación/ })).toHaveCount(0);
 
-  expect(await login(page, email, password)).toBe(422);
-  await page.getByRole('button', { name: 'Pedir otro enlace de verificación' }).click();
+  expect(await login(page, email, password)).toBe(204);
+  await expect(page.getByRole('heading', { name: 'Tu cuenta' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Verificá tu correo' })).toBeVisible();
-  await page.getByRole('button', { name: 'Solicitar verificación' }).click();
-  await expect(page.getByRole('status')).toContainText('Si el correo está pendiente de verificación');
+  const resend = page.waitForResponse(response => response.url().endsWith('/auth/email/verification-notification'));
+  await resendButton.click();
+  expect((await resend).status()).toBe(204);
+  await expect(page.getByRole('status')).toContainText('Solicitamos otro enlace.');
 
-  await page.getByRole('button', { name: 'Volver al ingreso' }).click();
+  await page.goto('/producto/remera-lisa');
+  const add = page.waitForResponse(response => response.url().includes('/api/v1/cart/items/')
+    && response.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Agregar al carrito' }).click();
+  expect((await add).status()).toBe(403);
+  await expect(page).toHaveURL(/\/cuenta\?volver=producto&producto=remera-lisa$/);
+  await expect(resendButton).toBeVisible();
+
+  for (const path of ['/carrito', '/checkout']) {
+    await page.goto(path);
+    await expect(page).toHaveURL('/cuenta?volver=' + path.slice(1));
+    await expect(page.getByRole('heading', { name: 'Tu cuenta' })).toBeVisible();
+    await expect(resendButton).toBeVisible();
+  }
+
+  await page.getByRole('button', { name: 'Cerrar sesión' }).click();
   await page.getByRole('button', { name: 'Olvidé mi contraseña' }).click();
   await page.getByLabel('Correo electrónico').fill(email);
   await page.getByRole('button', { name: 'Solicitar enlace' }).click();
@@ -92,13 +111,13 @@ test('a resent Mailpit link verifies the buyer account', async ({ baseURL, brows
   const email = `verify-${randomUUID()}@camba.test`;
   await register(page, email);
   const first = await deliveredLink(request, baseURL!, email, '/email/verify/');
-  expect(await login(page, email, password)).toBe(422);
-  await page.getByRole('button', { name: 'Pedir otro enlace de verificación' }).click();
+  expect(await login(page, email, password)).toBe(204);
+  await expect(page.getByRole('heading', { name: 'Verificá tu correo' })).toBeVisible();
   const resend = page.waitForResponse((response) =>
-    response.url().endsWith('/auth/email/request-verification'),
+    response.url().endsWith('/auth/email/verification-notification'),
   );
-  await page.getByRole('button', { name: 'Solicitar verificación' }).click();
-  expect((await resend).status()).toBe(202);
+  await page.getByRole('button', { name: 'Reenviar correo de verificación' }).click();
+  expect((await resend).status()).toBe(204);
   const { link } = await deliveredLink(request, baseURL!, email, '/email/verify/', first.id);
 
   const account = baseURL + '/cuenta?verificacion=';
@@ -118,12 +137,16 @@ test('a resent Mailpit link verifies the buyer account', async ({ baseURL, brows
   } finally {
     await guest.close();
   }
+  await page.getByRole('button', { name: 'Comprobar verificación' }).click();
+  await expect(page.getByText('Correo verificado.', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reenviar correo de verificación' })).toHaveCount(0);
   await page.goto(link);
   await expect(page).toHaveURL(account + 'confirmada');
   await expect(page.getByText(confirmation, { exact: true })).toBeVisible();
-  expect(await login(page, email, password)).toBe(204);
-  await page.reload();
   await expect(page.getByRole('heading', { name: 'Datos personales' })).toBeVisible();
+  await page.goto('/producto/remera-lisa');
+  await page.getByRole('button', { name: 'Agregar al carrito' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
 });
 
 test('a delivered Mailpit reset link replaces the buyer password in a new session', async ({ baseURL, browser, page, request }) => {

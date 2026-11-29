@@ -26,7 +26,7 @@ export function requireBuyer(destination: 'carrito' | 'checkout'): CanActivateFn
   return () => {
     const signIn = inject(Router).createUrlTree(['/cuenta'], { queryParams: { volver: destination } });
     return inject(AccountApi).me().pipe(
-      map(({ data }) => data.role === 'buyer' ? true : signIn),
+      map(({ data }) => data.role === 'buyer' && data.email_verified ? true : signIn),
       catchError(() => of(signIn)),
     );
   };

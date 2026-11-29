@@ -9,7 +9,7 @@ import { firstValueFrom } from 'rxjs';
 import { AccountApi } from './index';
 import type { AccountReturn } from './account-return';
 
-type AuthMode = 'login' | 'register' | 'forgot' | 'verify';
+type AuthMode = 'login' | 'register' | 'forgot';
 
 @Component({
   selector: 'camba-shopper-auth',
@@ -96,9 +96,6 @@ type AuthMode = 'login' | 'register' | 'forgot' | 'verify';
                 <button class="button button--quiet" type="button" (click)="switchTo('forgot')">
                   Olvidé mi contraseña
                 </button>
-                <button class="button button--quiet" type="button" (click)="switchTo('verify')">
-                  Pedir otro enlace de verificación
-                </button>
               } @else if (recoveryPage) {
                 <a class="button button--quiet" routerLink="/cuenta">Volver al ingreso</a>
               } @else {
@@ -151,7 +148,6 @@ export class ShopperAuth {
     login: 'Ingresá a tu cuenta',
     register: 'Creá tu cuenta',
     forgot: 'Recuperá tu contraseña',
-    verify: 'Verificá tu correo',
   };
   protected readonly introductions = computed(() => ({
     login: this.returnTo()
@@ -159,13 +155,11 @@ export class ShopperAuth {
       : 'Ingresá para gestionar tus datos, direcciones y compras. Si tu sesión venció, podés volver a iniciar sesión.',
     register: 'Creá una cuenta para comprar y consultar tus pedidos.',
     forgot: 'Indicá el correo que usaste para registrarte.',
-    verify: 'Ingresá el correo que usaste al registrarte.',
   }));
   protected readonly labels = computed(() => ({
     login: this.returnTo() && this.returnTo()?.commands[0] !== '/checkout' ? 'Iniciar sesión' : 'Ingresar',
     register: 'Registrarme',
     forgot: 'Solicitar enlace',
-    verify: 'Solicitar verificación',
   }));
   protected readonly form = this.fb.nonNullable.group({
     name: ['', [Validators.maxLength(120)]],
@@ -227,14 +221,11 @@ export class ShopperAuth {
         this.form.reset();
         window.dispatchEvent(new Event(CART_CHANGED));
         this.signedIn.emit();
-      } else if (mode === 'forgot') {
+      } else {
         await firstValueFrom(this.client.forgotPassword(email));
         this.message.set(
           'Si existe una cuenta con ese correo, vas a recibir un enlace para restablecer la contraseña.',
         );
-      } else {
-        await firstValueFrom(this.client.resendSignupVerification(email));
-        this.message.set('Si el correo está pendiente de verificación, vas a recibir un enlace para confirmarlo.');
       }
     } catch (error) {
       this.error.set(apiMessage(error, 'No pudimos completar la solicitud. Probá de nuevo.'));

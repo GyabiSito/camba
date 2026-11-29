@@ -217,7 +217,9 @@ export class OrderPage {
       this.uncertain.set(true);
     } catch (error) {
       const status = httpStatus(error);
-      if (status === 409) {
+      if (status === 403) {
+        await this.router.navigate(['/cuenta']);
+      } else if (status === 409) {
         await this.load();
         this.uncertain.set(!!this.order()?.reservation_expires_at && this.order()?.status === 'pending_payment');
         if (!this.order()?.checkout_restartable) {

@@ -173,7 +173,7 @@ export class StoreProduct {
       dialog.showModal();
     } catch (error) {
       if (this.product()?.id !== product.id) return;
-      if (error instanceof HttpErrorResponse && error.status === 401) {
+      if (error instanceof HttpErrorResponse && (error.status === 401 || error.status === 403)) {
         this.cart.set({ kind: 'idle' });
         await this.router.navigate(['/cuenta'], {
           queryParams: { volver: 'producto', producto: product.slug },

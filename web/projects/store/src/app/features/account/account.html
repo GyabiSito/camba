@@ -43,10 +43,8 @@
         </button>
       </div>
       @if (returnTo(); as destination) {
-        @if (current.role === 'buyer') {
+        @if (current.role === 'buyer' && current.email_verified) {
           <p><a [routerLink]="destination.commands">{{ destination.label }}</a></p>
-        } @else {
-          <p class="muted">Para usar el carrito, ingresá con una cuenta compradora.</p>
         }
       }
     </header>
@@ -55,7 +53,7 @@
         @if (!current.email_verified) {
           <section class="notice" aria-labelledby="verify-title">
             <h2 id="verify-title">Verificá tu correo</h2>
-            <p>Abrí el enlace que recibiste y después comprobá la verificación acá.</p>
+            <p>Confirmá tu correo para agregar productos al carrito y comprar. Si el enlace venció o el correo no llegó, podés pedir otro acá.</p>
             @if (verificationError()) {
               <p class="problem" role="alert">{{ verificationError() }}</p>
             }
@@ -69,7 +67,7 @@
                 [disabled]="verificationBusy()"
                 (click)="verify(true)"
               >
-                Pedir otro enlace
+                Reenviar correo de verificación
               </button>
               <button
                 type="button"

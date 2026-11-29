@@ -11,7 +11,7 @@ The API uses independent cookie sessions for buyers and the single administrator
 
 For first-party requests, use the same origin for the frontend and API, fetch `/sanctum/csrf-cookie`, send credentials, and pass the decoded `XSRF-TOKEN` cookie as `X-XSRF-TOKEN` on writes. Refresh the CSRF value after session changes. Select HTTPS and `SESSION_SECURE_COOKIE=true` for production; see the [Sanctum configuration guide](https://laravel.com/framework/docs/13.x/sanctum).
 
-Registration returns an empty `202` for valid requests. New buyers verify their email before signing in. From the sign-in screen they can request another link through `POST /api/v1/auth/email/request-verification`. This first-party route accepts an email address and also returns an empty `202`. Apply the forward migrations before replacing the API and Store together.
+Registration returns an empty `202` for valid requests. Buyers can sign in with their credentials and request another verification email in Mi cuenta through the authenticated `POST /api/v1/auth/email/verification-notification` route. A verified email is required to add items to the cart, place an order or start payment. Apply the forward migrations before replacing the API and Store together.
 
 ## Checks
 

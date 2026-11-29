@@ -86,7 +86,7 @@ export class AccountPage {
       this.profile.reset({ name: data.name });
       this.buyer.set(data);
       const destination = this.returnTo();
-      if (afterLogin && destination && data.role === 'buyer') {
+      if (afterLogin && destination && data.role === 'buyer' && data.email_verified) {
         if (await this.router.navigate(destination.commands)) return;
       }
       if (this.browser) void this.loadAddresses();
@@ -224,6 +224,10 @@ export class AccountPage {
       } else {
         const { data } = await firstValueFrom(this.api.me());
         this.buyer.set(data);
+        if (data.email_verified && this.browser) {
+          window.dispatchEvent(new Event(CART_CHANGED));
+          if (data.role === 'buyer') void this.updatePreferences(false);
+        }
         this.verificationMessage.set(
           data.email_verified
             ? 'Correo verificado.'

@@ -15,9 +15,6 @@ export class AccountApi {
   register(body: { name: string; email: string; password: string; password_confirmation: string }) {
     return this.client.post<void>(this.base + '/auth/register', body);
   }
-  resendSignupVerification(email: string) {
-    return this.client.post<void>(this.base + '/auth/email/request-verification', { email });
-  }
   forgotPassword(email: string) { return this.client.post<void>(this.base + '/auth/forgot-password', { email }); }
   resetPassword(body: { password: string; password_confirmation: string; token: string }) {
     return this.client.post<void>(this.base + '/auth/reset-password', body);

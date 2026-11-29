@@ -17,7 +17,7 @@ async function fixture(page: Page) {
   let refreshes = 0;
   let cartReads = 0;
   await page.route('**/api/v1/store-info', route => route.fulfill({ json: { data: { checkout_pro_available: true } } }));
-  await page.route('**/api/v1/auth/me', route => route.fulfill({ json: { data: { role: 'buyer' } } }));
+  await page.route('**/api/v1/auth/me', route => route.fulfill({ json: { data: { role: 'buyer', email_verified: true } } }));
   await page.route('**/sanctum/csrf-cookie', route => route.fulfill({ status: 204 }));
   await page.route('**/api/v1/cart', route => {
     cartReads++;
