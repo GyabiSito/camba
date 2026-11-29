@@ -10,7 +10,7 @@ test('footer links open the catalog with the selected sort', async ({ page, requ
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto('/');
   await expect(explore.getByRole('link')).toHaveText(['Ver tienda', 'Más vendidos', 'Menor precio', 'Mayor precio']);
-  await expect(footer.getByRole('link', { name: 'Camba en Instagram' })).toHaveAttribute('href', 'https://www.instagram.com/cambalache_colonybengoa/');
+  await expect(footer.getByRole('link', { name: 'Camba en Instagram' })).toHaveAttribute('href', 'https://www.instagram.com/camba.com.uy');
   await expect(footer.locator('a[href^="mailto:"]')).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 
