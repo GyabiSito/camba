@@ -329,10 +329,12 @@ test('cierra una carga sin originales y permite subir otras fotos sin Web Locks'
   await page.getByRole('link', { name: 'Nuevo producto' }).click();
   await page.getByLabel('Nombre', { exact: true }).fill('Carga cerrada sin originales');
   await page.getByRole('button', { name: 'Crear borrador' }).click();
+  await expect(page).toHaveURL(/\/productos\/\d+$/);
   const gallery = page.getByRole('region', { name: 'Galería' });
-  await expect(gallery).toBeVisible();
+  const addPhotos = gallery.getByLabel('Agregar fotos');
   const { uploads } = await uncertainUpload(page, false);
-  await gallery.getByLabel('Agregar fotos').setInputFiles([photo('image-pocket')]);
+  await expect(addPhotos).toBeEnabled();
+  await addPhotos.setInputFiles(photo('image-pocket'));
   await usePhotoCrops(page);
   await gallery.getByRole('button', { name: 'Subir fotos' }).click();
   await expect(gallery.getByRole('alert')).toContainText('confirmar');
@@ -343,7 +345,8 @@ test('cierra una carga sin originales y permite subir otras fotos sin Web Locks'
   await page.screenshot({ path: info.outputPath('close-gallery-320.png') });
   await close.press('Enter');
   await expect(gallery.getByRole('status').filter({ hasText: 'Recuperación terminada' })).toBeVisible();
-  await gallery.getByLabel('Agregar fotos').setInputFiles([photo('detail-photo')]);
+  await expect(addPhotos).toBeEnabled();
+  await addPhotos.setInputFiles(photo('detail-photo'));
   await usePhotoCrops(page);
   await gallery.getByRole('button', { name: 'Subir fotos' }).click();
   await expect(gallery.getByRole('status').filter({ hasText: 'Fotos agregadas' })).toBeVisible();

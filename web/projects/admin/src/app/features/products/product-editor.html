@@ -41,7 +41,7 @@
         }
         @if (message()) { <p role="status">{{ message() }}</p> }
       </form>
-      @if (product(); as item) {
+      @if (id ? product() : null; as item) {
         <app-product-gallery [product]="item" [disabled]="saving()" (changed)="updateGallery($event)" (busyChange)="galleryBusy.set($event)" />
       } @else {
         <section class="gallery-draft" aria-labelledby="gallery-draft-heading">
