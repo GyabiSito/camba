@@ -260,7 +260,7 @@ jobs:
     needs: tag
     runs-on: ubuntu-24.04
     permissions: {}
-    environment: camba-production
+    environment: production
     steps:
       - name: Apply immutable digests through the protected release account
         env:
