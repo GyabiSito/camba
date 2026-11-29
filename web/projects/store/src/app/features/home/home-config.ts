@@ -9,12 +9,11 @@ const builtinSizes: Record<string, [number, number, number?]> = {
   'cierre-tela': [1200, 1000, 600], 'cierre-silueta': [720, 480], 'cierre-trama': [1320, 880],
 };
 
-export function homeImage(image: HomeImage | null | undefined, assets: Record<string, HomeAsset>, editorial: boolean, assetOrigin?: string): HomeAsset | undefined {
+export function homeImage(image: HomeImage | null | undefined, assets: Record<string, HomeAsset>, assetOrigin?: string): HomeAsset | undefined {
   if (!image) return;
   const name = image.key;
   const size = Object.hasOwn(builtinSizes, name) ? builtinSizes[name] : undefined;
   if (size) {
-    if (!editorial) return;
     const [width, height, small_width] = size;
     const relative = '/demo-home/atelier-' + name;
     const path = assetOrigin ? new URL(relative, assetOrigin).href : relative;
@@ -98,7 +97,7 @@ export function homeCategoryCards(shop: HomeData, document: HomeDocument) {
 export function homeSectionExists(block: HomeBlock, document: HomeDocument, shop: HomeData | undefined, editorial: boolean): boolean {
   if (block === 'hero') return true;
   if (!shop) return false;
-  const photo = (image: HomeImage | null) => homeImage(image, shop.publication?.assets ?? {}, editorial);
+  const photo = (image: HomeImage | null) => homeImage(image, shop.publication?.assets ?? {});
   switch (block) {
     case 'categories': return homeCategoryCards(shop, document).length > 0;
     case 'selection': return true;

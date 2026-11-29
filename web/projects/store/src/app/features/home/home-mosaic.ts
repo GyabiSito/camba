@@ -17,7 +17,7 @@ export class HomeMosaic {
   private readonly visuals = inject(HOME_RENDER_OPTIONS);
   readonly shop = input<HomeData>();
   readonly document = input.required<HomeDocument>();
-  protected readonly image = (image: HomeImage | null) => homeImage(image, this.shop()?.publication?.assets ?? {}, this.visuals.editorial, this.visuals.assetOrigin);
+  protected readonly image = (image: HomeImage | null) => homeImage(image, this.shop()?.publication?.assets ?? {}, this.visuals.assetOrigin);
   protected readonly srcset = homeSrcset;
   protected readonly crop = homeCrop;
   protected readonly href = (link: HomeLink | null) => homeHref(link, this.shop() ? homeCatalog(this.shop()!) : undefined, this.document(),
@@ -27,7 +27,7 @@ export class HomeMosaic {
     const asset = this.image(tile.image);
     return asset ? [{ ...tile, asset, index, name: tile.image.key }] : [];
   }));
-  protected readonly visible = computed(() => this.visuals.editorial || this.brand() || this.photos().length);
+  protected readonly visible = computed(() => this.visuals.editorial || (this.shop() && (this.brand() || this.photos().length)));
   protected readonly failed = signal<Partial<Record<string, true>>>({});
   protected unavailable(name: string): void {
     this.failed.update(failed => ({ ...failed, [name]: true }));
