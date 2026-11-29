@@ -2,6 +2,7 @@ import { ParamMap, Params } from '@angular/router';
 
 export const productSorts = {
   newest: 'Más recientes',
+  best_sellers: 'Más vendidos',
   name: 'Nombre de A a Z',
   price_asc: 'Menor precio',
   price_desc: 'Mayor precio',

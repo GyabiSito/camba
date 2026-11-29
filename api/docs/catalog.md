@@ -11,7 +11,7 @@ All paths below are relative to `/api/v1`. Requests and responses use JSON. Coll
 | `GET /products/{slug}/related` | Up to four other published products with their covers. Picks randomly within each group: same category, then same brand, then the rest of the catalog. A nonpublic or unknown source slug returns 404. |
 | `GET /categories`, `GET /brands` | Active classifications for filter controls. |
 
-For example, `GET /products?q=glass&category=home&brand=senda&sort=price_asc&per_page=12&page=2` searches product names and SKUs. The category and brand filters use slugs and combine with the search. Sort choices are `newest` (default, highest created ID first), `name`, `price_asc`, and `price_desc`. The default page size is 24; callers can request 1–100. Invalid parameters return 422.
+For example, `GET /products?q=glass&category=home&brand=senda&sort=price_asc&per_page=12&page=2` searches product names and SKUs. The category and brand filters use slugs and combine with the search. Sort choices are `newest` (default, highest created ID first), `name`, `price_asc`, `price_desc`, and `best_sellers`. The last option ranks by units in confirmed paid orders, excluding fully refunded and charged-back orders. Ties and products without sales are ordered by newest first. The default page size is 24; callers can request 1–100. Invalid parameters return 422.
 
 Products include `id`, `sku`, `slug`, `name`, `description`, `price_cents`, `currency` (`UYU`), `stock`, `in_stock`, `category`, `brand` (nullable), and ordered `images`. Classifications expose `id`, `slug`, and `name`; image entries expose `id`, `url`, `thumbnail_url`, and `alt`. The first image is the cover; public and admin lists load only that image. Detail and writes include the full gallery.
 
@@ -21,7 +21,7 @@ Use the existing first-party Sanctum cookie session, with CSRF on writes. Only v
 
 | Method and path | Result |
 | --- | --- |
-| `GET /admin/products` | Same browse parameters as public, plus optional `status=draft\|published\|archived`. |
+| `GET /admin/products` | Same browse parameters as public except `best_sellers`, plus optional `status=draft\|published\|archived`. |
 | `POST /admin/products` | Create a draft (201) and generate its permanent SKU and slug. An identifier collision returns 409; the existing product is unchanged. |
 | `GET /admin/products/{id}`, `PATCH /admin/products/{id}` | View or edit a product by numeric ID without changing its SKU, slug, or status. |
 | `GET /admin/products/{id}/history` | Newest-first, paginated price and stock adjustments for this product. |

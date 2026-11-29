@@ -53,7 +53,6 @@ test('five pages render in SSR and are linked from every shared footer', async (
     }
 
     const { data: products } = await fetch(base + '/api/v1/products').then(r => r.json());
-    const { data: categories } = await fetch(base + '/api/v1/categories').then(r => r.json());
     expect(products.length).toBeGreaterThan(0);
     const live = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
     await mkdir(output, { recursive: true });
@@ -61,7 +60,7 @@ test('five pages render in SSR and are linked from every shared footer', async (
       for (const [path, title, component] of destinations) {
         expect((await live.goto(base + origin))?.ok()).toBe(true);
         const footer = live.getByRole('contentinfo');
-        await expect(footer.getByRole('navigation', { name: 'Explorá' }).getByRole('link')).toHaveCount(categories.length + 1);
+        await expect(footer.getByRole('navigation', { name: 'Explorá' }).getByRole('link', { name: 'Más vendidos' })).toHaveAttribute('href', '/tienda?sort=best_sellers');
         await footer.getByRole('link', { name: title, exact: true }).click();
         await expect(live).toHaveURL(base + path);
         await expect(live.locator(component)).toHaveCount(1);
@@ -73,7 +72,7 @@ test('five pages render in SSR and are linked from every shared footer', async (
       await live.setViewportSize({ width, height: 900 });
       await live.goto(base + '/tienda');
       const footer = live.getByRole('contentinfo');
-      await expect(footer.getByRole('navigation', { name: 'Explorá' }).getByRole('link')).toHaveCount(categories.length + 1);
+      await expect(footer.getByRole('navigation', { name: 'Explorá' }).getByRole('link')).toHaveCount(4);
       expect(await live.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       await footer.screenshot({ path: `${output}/footer-${width}.png` });
       await footer.getByRole('link', { name: 'Envíos', exact: true }).focus();

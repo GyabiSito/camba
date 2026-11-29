@@ -2,9 +2,11 @@
 
 namespace Tests\Feature\Catalog;
 
+use App\Enums\OrderStatus;
 use App\Models\Admin;
 use App\Models\Brand;
 use App\Models\Category;
+use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
 use Illuminate\Database\QueryException;
@@ -81,6 +83,54 @@ class CatalogTest extends TestCase
         foreach ([$draft['slug'], $archive['slug'], 'missing-product'] as $slug) {
             $this->getJson("/api/v1/products/$slug")->assertNotFound();
         }
+    }
+
+    public function test_best_sellers_rank_published_products_by_confirmed_units_before_pagination(): void
+    {
+        $category = Category::create(['name' => 'Remeras', 'slug' => 'remeras', 'active' => true]);
+        $other = Category::create(['name' => 'Camisas', 'slug' => 'camisas', 'active' => true]);
+        $product = fn (string $slug, array $fields = []) => Product::forceCreate([
+            'name' => $slug, 'sku' => $slug, 'slug' => $slug, 'status' => 'published',
+            'price_cents' => 10000, 'stock' => 1, 'category_id' => $category->id, ...$fields,
+        ]);
+        $sell = function (Product $product, int $quantity, OrderStatus $status = OrderStatus::Paid, bool $confirmed = true): void {
+            $total = $quantity * $product->price_cents;
+            $order = Order::forceCreate([
+                'reference' => Str::uuid(), 'owner_key' => 'guest:catalog-tests', 'idempotency_key' => Str::uuid(),
+                'request_hash' => hash('sha256', 'catalog-tests'), 'currency' => 'UYU', 'status' => $status,
+                'subtotal_cents' => $total, 'shipping_cents' => 0, 'total_cents' => $total,
+                'shipping_method' => 'pickup', 'contact' => ['name' => 'Prueba', 'email' => 'catalog@example.test'],
+                'reservation_expires_at' => now()->addHour(), 'paid_at' => $confirmed ? now() : null,
+            ]);
+            $order->items()->forceCreate([
+                'product_id' => $product->id, 'sku' => $product->sku, 'name' => $product->name,
+                'quantity' => $quantity, 'unit_price_cents' => $product->price_cents, 'line_total_cents' => $total,
+            ]);
+        };
+
+        $winner = $product('remera-primera', ['stock' => 0]);
+        $second = $product('remera-segunda');
+        $tied = $product('remera-empatada');
+        $zero = $product('remera-sin-ventas');
+        $archived = $product('remera-archivada', ['status' => 'archived']);
+        $outside = $product('camisa', ['category_id' => $other->id]);
+        $sell($winner, 3);
+        $sell($winner, 2);
+        $sell($second, 4);
+        $sell($tied, 4);
+        $sell($archived, 100);
+        $sell($outside, 100);
+        $sell($zero, 50, OrderStatus::Refunded);
+        $sell($zero, 50, OrderStatus::ChargedBack);
+        $sell($zero, 50, OrderStatus::PendingPayment, false);
+        $sell($zero, 50, OrderStatus::Paid, false);
+
+        $endpoint = '/api/v1/products?category=remeras&sort=best_sellers&per_page=2';
+        $first = $this->getJson($endpoint)->assertOk()->assertJsonPath('meta.total', 4)
+            ->assertJsonMissingPath('data.0.units')->json('data');
+        $later = $this->getJson($endpoint.'&page=2')->assertOk()->json('data');
+        $this->assertSame([$winner->id, $tied->id], array_column($first, 'id'));
+        $this->assertSame([$second->id, $zero->id], array_column($later, 'id'));
     }
 
     public function test_related_products_fill_four_places_by_category_then_brand_then_catalog(): void

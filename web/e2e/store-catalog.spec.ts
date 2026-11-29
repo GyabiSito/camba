@@ -1,6 +1,27 @@
 import { expect, test } from '@playwright/test';
 import { fixtureCatalog } from './fixtures/store-products';
 
+test('footer links open the catalog with the selected sort', async ({ page, request }) => {
+  const sorted = await request.get('/api/v1/products?sort=best_sellers&per_page=12');
+  await expect(sorted).toBeOK();
+  const { data } = await sorted.json() as { data: Array<{ name: string }> };
+  const footer = page.getByRole('contentinfo');
+  const explore = footer.getByRole('navigation', { name: 'Explorá' });
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto('/');
+  await expect(explore.getByRole('link')).toHaveText(['Ver tienda', 'Más vendidos', 'Menor precio', 'Mayor precio']);
+  await expect(footer.getByRole('link', { name: 'Camba en Instagram' })).toHaveAttribute('href', 'https://www.instagram.com/cambalache_colonybengoa/');
+  await expect(footer.locator('a[href^="mailto:"]')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+
+  await explore.getByRole('link', { name: 'Más vendidos', exact: true }).click();
+  await expect(page).toHaveURL(/\/tienda\?sort=best_sellers$/);
+  await expect(page.getByRole('region', { name: 'Productos', exact: true }).getByRole('list').getByRole('link'))
+    .toHaveText(data.map(product => product.name));
+  await page.getByRole('button', { name: /^Filtros/ }).click();
+  await expect(page.getByLabel('Orden')).toHaveValue('best_sellers');
+});
+
 test('product recommendations stay below the detail and refresh when a card is opened', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto('/producto/remera-lisa?category=remeras');

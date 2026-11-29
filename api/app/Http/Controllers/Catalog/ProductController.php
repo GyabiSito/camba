@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Catalog;
 
 use App\Actions\Catalog\FindRelatedProducts;
 use App\Actions\Catalog\SaveProductAction;
+use App\Enums\OrderStatus;
 use App\Enums\ProductStatus;
 use App\Http\Requests\Catalog\BrowseProductsRequest;
 use App\Http\Requests\Catalog\SaveProductRequest;
@@ -52,6 +53,7 @@ class ProductController
             'name' => $query->orderBy('name')->orderBy('id'),
             'price_asc' => $query->orderBy('price_cents')->orderBy('id'),
             'price_desc' => $query->orderByDesc('price_cents')->orderBy('id'),
+            'best_sellers' => $this->orderBySales($query),
             'newest' => $query->latest('id'),
         };
 
@@ -101,6 +103,21 @@ class ProductController
     public function archive(string $product, SaveProductAction $save): ProductResource
     {
         return new ProductResource($save->update($product, [], ProductStatus::Archived)->load(self::RELATIONS));
+    }
+
+    private function orderBySales(Builder $query): Builder
+    {
+        $sales = DB::table('order_items')
+            ->join('orders', 'orders.id', '=', 'order_items.order_id')
+            ->where('orders.status', OrderStatus::Paid)
+            ->whereNotNull('orders.paid_at')
+            ->groupBy('order_items.product_id')
+            ->select('order_items.product_id')->selectRaw('SUM(order_items.quantity) AS units');
+
+        return $query->select('products.*')
+            ->leftJoinSub($sales, 'sales', 'sales.product_id', '=', 'products.id')
+            ->orderByRaw('COALESCE(sales.units, 0) DESC')
+            ->latest('products.id');
     }
 
     private function cardRelations(): array

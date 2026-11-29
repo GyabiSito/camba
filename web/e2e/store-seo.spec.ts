@@ -80,7 +80,14 @@ test('analytics waits for permission, reports public page paths once and can be 
 
   await header.getByRole('link', { name: 'Tienda', exact: true }).click();
   await expect.poll(ga.events).toHaveLength(3);
-  await page.getByRole('button', { name: 'Preferencias de cookies' }).click();
+  const footer = page.getByRole('contentinfo');
+  const preferences = footer.getByRole('button', { name: 'Preferencias de cookies' });
+  const privacy = footer.getByRole('link', { name: 'Política de privacidad' });
+  for (const property of ['color', 'font-size', 'font-weight', 'min-block-size', 'text-decoration-line']) {
+    const expected = await privacy.evaluate((link, property) => getComputedStyle(link).getPropertyValue(property), property);
+    await expect(preferences).toHaveCSS(property, expected);
+  }
+  await preferences.click();
   await consent.getByRole('button', { name: 'Rechazar', exact: true }).click();
   await header.getByRole('link', { name: 'Inicio', exact: true }).click();
   await expect(page).toHaveURL(origin + '/');
