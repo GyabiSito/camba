@@ -17,6 +17,16 @@ class StoreSettingsTest extends TestCase
         TestDatabase::assertIsolated($this);
     }
 
+    public function test_store_info_only_exposes_a_configured_ga4_measurement_id(): void
+    {
+        foreach ([null, 'UA-1234', 'G-INVALID<script>'] as $value) {
+            config(['store.google_analytics_id' => $value]);
+            $this->getJson('/api/v1/store-info')->assertOk()->assertJsonMissingPath('data.google_analytics_id');
+        }
+        config(['store.google_analytics_id' => 'G-TEST123456']);
+        $this->getJson('/api/v1/store-info')->assertOk()->assertJsonPath('data.google_analytics_id', 'G-TEST123456');
+    }
+
     public function test_only_dedicated_admin_changes_settings_and_the_change_is_audited(): void
     {
         config(['checkout.delivery_cents' => 14500, 'checkout.pickup_address' => 'Pickup depot']);

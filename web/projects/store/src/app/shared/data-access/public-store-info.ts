@@ -12,6 +12,7 @@ export interface PublicStoreInfo {
   delivery_cents: number | null;
   free_delivery_minimum_cents?: number | null;
   checkout_pro_available?: boolean;
+  google_analytics_id?: string;
 }
 
 export function readPublicStoreInfo() {

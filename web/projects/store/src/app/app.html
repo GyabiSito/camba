@@ -5,3 +5,16 @@
   <router-outlet />
 </main>
 <store-footer [topHref]="anchorBase() + '#arriba'" />
+
+@if (analytics.showChoices()) {
+  <aside class="analytics-preferences" aria-labelledby="analytics-preferences-title">
+    <div>
+      <h2 id="analytics-preferences-title">Cookies de medición</h2>
+      <p>Nos ayudan a entender qué páginas se visitan en la tienda.</p>
+    </div>
+    <div class="analytics-actions">
+      <button type="button" (click)="analytics.choose('declined')">Rechazar</button>
+      <button type="button" (click)="analytics.choose('accepted')">Aceptar</button>
+    </div>
+  </aside>
+}

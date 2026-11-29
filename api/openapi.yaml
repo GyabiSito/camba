@@ -919,7 +919,8 @@ paths:
             is a configuration boolean, not a Mercado Pago connectivity check.
             data.free_delivery_minimum_cents is the configured minimum in integer cents, or null if
             free delivery or delivery itself is disabled; checkout still verifies coverage. No provider
-            credentials, seller IDs or private controls are returned.
+            credentials, seller IDs or private controls are returned. Optional data.google_analytics_id
+            is the public GA4 measurement ID when explicitly configured.
   /api/v1/withdrawals/{reference}/confirmation:
     post:
       operationId: confirmWithdrawalAsOrderOwner

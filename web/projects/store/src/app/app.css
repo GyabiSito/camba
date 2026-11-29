@@ -27,3 +27,31 @@
 :host(.contact-store) .store-body { inline-size: 100%; padding: 0; }
 
 .home-pending { color: var(--muted); margin: 1rem var(--home-gutter); }
+
+.analytics-preferences {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem max(1rem, calc((100% - 70rem) / 2));
+  color: #251b1b;
+  background: #fbf8f3;
+  border-block-start: 1px solid #d9c9c1;
+}
+.analytics-preferences h2 { margin: 0; font-size: 1rem; }
+.analytics-preferences p { margin: .25rem 0 0; }
+.analytics-actions { display: flex; gap: .5rem; }
+.analytics-actions button {
+  min-height: 44px;
+  padding: .45rem .9rem;
+  border: 1px solid #762036;
+  border-radius: 4px;
+  background: #fbf8f3;
+  color: #762036;
+  font: inherit;
+  cursor: pointer;
+}

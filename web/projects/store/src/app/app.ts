@@ -1,9 +1,11 @@
 import { DOCUMENT, Location, ViewportScroller } from '@angular/common';
 import { afterNextRender, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { isActive, PRIMARY_OUTLET, Router, RouterOutlet, Scroll } from '@angular/router';
+import { isActive, NavigationEnd, PRIMARY_OUTLET, Router, RouterOutlet, Scroll } from '@angular/router';
 import { StoreHeader } from './layout/store-header';
 import { StoreFooter } from './layout/store-footer';
+import { StoreAnalytics } from './core/seo/store-analytics';
+import { isPrivateStorePath } from './core/seo/store-paths';
 
 @Component({
   imports: [RouterOutlet, StoreHeader, StoreFooter],
@@ -14,6 +16,7 @@ import { StoreFooter } from './layout/store-footer';
 })
 export class StoreShell {
   protected readonly router = inject(Router);
+  protected readonly analytics = inject(StoreAnalytics);
   private readonly location = inject(Location);
   private readonly currentPath = signal(this.location.path());
   protected readonly anchorBase = computed(() => '.' + (this.currentPath() || '/').split('#', 1)[0]);
@@ -37,7 +40,27 @@ export class StoreShell {
     afterNextRender(() => {
       const browser = document.defaultView;
       if (!browser) return;
+      const initialUrl = browser.location.pathname + browser.location.search;
+      const robots = document.createElement('meta');
+      robots.name = 'robots';
+      robots.content = 'noindex';
+      const updateRobots = (url: string) => {
+        if (isPrivateStorePath(url)) {
+          if (!robots.parentNode) document.head.appendChild(robots);
+        } else {
+          robots.remove();
+        }
+      };
+      updateRobots(this.router.url);
+      destroy.onDestroy(() => robots.remove());
       this.router.events.pipe(takeUntilDestroyed(destroy)).subscribe(event => {
+        if (event instanceof NavigationEnd) {
+          if (event.urlAfterRedirects.split('#', 1)[0] !== initialUrl) {
+            // A server-rendered directive can outlive a page that was left before hydration.
+            document.head.querySelector('meta[data-store-page-robots="ssr"]')?.remove();
+          }
+          updateRobots(event.urlAfterRedirects);
+        }
         if (!(event instanceof Scroll) || !event.position || event.scrollBehavior === 'manual') return;
         const position = event.position;
         const max = (document.scrollingElement?.scrollHeight ?? 0) - browser.innerHeight;

@@ -5,6 +5,7 @@ import { ApiClient } from '@camba/shared';
 import { catchError, map, of } from 'rxjs';
 import type { StoreClassification as Classification } from '@camba/shared';
 import { environment } from '../../environments/environment';
+import { StoreAnalytics } from '../core/seo/store-analytics';
 
 @Component({
   imports: [RouterLink],
@@ -13,6 +14,7 @@ import { environment } from '../../environments/environment';
   templateUrl: './store-footer.html',
 })
 export class StoreFooter {
+  protected readonly analytics = inject(StoreAnalytics);
   protected readonly business = environment.business;
   readonly topHref = input.required<string>();
   protected readonly directory = toSignal(

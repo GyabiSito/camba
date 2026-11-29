@@ -21,6 +21,7 @@ class StoreSettingsController
         $phone = trim((string) config('store.public_contact.phone'));
         $dial = str_replace([' ', '.', '(', ')', '-'], '', $phone);
         $settings = StoreSettings::loadValues();
+        $analyticsId = trim((string) config('store.google_analytics_id'));
 
         return response()->json(['data' => [
             ...Arr::only($settings, ['business_name', 'pickup_address', 'delivery_cents']),
@@ -30,6 +31,7 @@ class StoreSettingsController
             'support_email' => filter_var($email, FILTER_VALIDATE_EMAIL) ?: null,
             'support_phone' => strlen($phone) <= 40 && preg_match('/\A\+?[0-9]{3,15}\z/', $dial) ? $phone : null,
             'checkout_pro_available' => $checkout->checkoutAvailable(),
+            ...(preg_match('/\AG-[A-Z0-9]{4,20}\z/', $analyticsId) ? ['google_analytics_id' => $analyticsId] : []),
         ]]);
     }
 

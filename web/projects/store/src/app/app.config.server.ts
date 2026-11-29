@@ -3,7 +3,7 @@ import { provideServerRendering, withRoutes } from '@angular/ssr';
 import { CAMBA_API_ORIGIN, CAMBA_DEV_NGROK_ORIGIN } from '@camba/shared';
 import { appConfig } from './app.config';
 import { serverRoutes } from './app.routes.server';
-import { STORE_CANONICAL_ORIGIN } from './core/seo/store-meta';
+import { STORE_CANONICAL_ORIGIN, STORE_CANONICAL_ORIGIN_STATE } from './core/seo/store-meta';
 
 const serverConfig: ApplicationConfig = {
   providers: [
@@ -16,7 +16,12 @@ const serverConfig: ApplicationConfig = {
     }),
     {
       provide: STORE_CANONICAL_ORIGIN,
-      useFactory: () => process.env['CAMBA_PUBLIC_STORE_ORIGIN'] ?? '',
+      useFactory: () => {
+        const url = URL.parse(process.env['CAMBA_PUBLIC_STORE_ORIGIN'] ?? '');
+        const origin = url && /^https?:$/.test(url.protocol) ? url.origin : '';
+        if (origin) inject(TransferState).set(STORE_CANONICAL_ORIGIN_STATE, origin);
+        return origin;
+      },
     },
     {
       provide: CAMBA_API_ORIGIN,

@@ -86,3 +86,13 @@
   .home-footer-main { grid-template-columns: minmax(0, 1fr); }
   .home-footer-base { align-items: start; flex-direction: column; }
 }
+
+.footer-cookie-preferences {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}

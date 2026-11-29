@@ -30,6 +30,9 @@
         <li><a routerLink="/politica-de-privacidad">Política de privacidad</a></li>
         <li><a routerLink="/terminos-y-condiciones">Términos y condiciones</a></li>
         <li><a routerLink="/arrepentimiento">Botón de arrepentimiento</a></li>
+        @if (analytics.controlsAvailable()) {
+          <li><button class="footer-cookie-preferences" type="button" (click)="analytics.openPreferences()">Preferencias de cookies</button></li>
+        }
       </ul>
     </nav>
     <a class="home-footer-top" [href]="topHref()">
