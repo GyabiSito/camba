@@ -87,17 +87,19 @@ test('links resolve from current catalog and hidden or missing references have n
     block => homeSectionExists(block, document, home, true)), undefined);
 });
 
-test('uploads always render, builtins require opt-in, and null crops retain CSS defaults', () => {
+test('uploads and default photos resolve, and null crops retain CSS defaults', () => {
   const upload = { url: '/storage/home/full.webp', thumbnail_url: '/storage/home/thumb.webp', width: 1600, height: 900 };
-  assert.equal(homeImage({ key: 'media:1', alt: 'Upload' }, { 'media:1': upload }, false), upload);
-  assert.equal(homeImage({ key: 'hero-wide', alt: '' }, {}, false), undefined);
-  assert.equal(homeImage({ key: 'unknown', alt: '' }, {}, true), undefined);
-  assert.equal(homeImage({ key: '__proto__', alt: '' }, {}, true), undefined);
-  assert.equal(homeImage({ key: 'hero-wide', alt: '' }, {}, true)?.width, 1800);
-  assert.equal(homeImage({ key: 'media:1', alt: 'Upload' }, { 'media:1': upload }, false, 'http://localhost:4200'), upload);
-  assert.equal(homeSrcset(homeImage({ key: 'hero-mobile', alt: '' }, {}, true, 'http://localhost:4200')!),
+  assert.equal(homeImage({ key: 'media:1', alt: 'Upload' }, { 'media:1': upload }), upload);
+  assert.equal(homeImage({ key: 'unknown', alt: '' }, {}), undefined);
+  assert.equal(homeImage({ key: '__proto__', alt: '' }, {}), undefined);
+  assert.deepEqual(homeImage({ key: 'hero-wide', alt: '' }, {}), {
+    url: '/demo-home/atelier-hero-wide.webp', thumbnail_url: '/demo-home/atelier-hero-wide-small.webp',
+    width: 1800, height: 782, small_width: 1100,
+  });
+  assert.equal(homeImage({ key: 'media:1', alt: 'Upload' }, { 'media:1': upload }, 'http://localhost:4200'), upload);
+  assert.equal(homeSrcset(homeImage({ key: 'hero-mobile', alt: '' }, {}, 'http://localhost:4200')!),
     'http://localhost:4200/demo-home/atelier-hero-mobile-small.webp 480w, http://localhost:4200/demo-home/atelier-hero-mobile.webp 800w');
-  assert.equal(homeSrcset(homeImage({ key: 'hero-mobile', alt: '' }, {}, true)!), '/demo-home/atelier-hero-mobile-small.webp 480w, /demo-home/atelier-hero-mobile.webp 800w');
+  assert.equal(homeSrcset(homeImage({ key: 'hero-mobile', alt: '' }, {})!), '/demo-home/atelier-hero-mobile-small.webp 480w, /demo-home/atelier-hero-mobile.webp 800w');
   assert.equal(homeCrop({ key: 'hero-wide', alt: '', x: null, y: null }), null);
   assert.equal(homeCrop({ key: 'media:1', alt: '', x: 18, y: 75 }), '18% 75%');
   assert.equal(homeCrop({ key: 'media:1', alt: '', x: 0 }), '0% 50%');
