@@ -179,6 +179,7 @@ test('buyer delivery ignores obsolete location lists and quotes at 320px; pickup
   await department(page).fill('monte');
   await page.getByRole('option', { name: 'Montevideo' }).click();
   await first;
+  await expect(department(page)).toHaveValue('Montevideo');
   await department(page).fill('rio');
   await page.getByRole('option', { name: 'Río Negro' }).tap();
   await locality(page).fill('prado');
@@ -196,6 +197,7 @@ test('buyer delivery ignores obsolete location lists and quotes at 320px; pickup
   );
   await page.getByRole('option', { name: 'San Javier' }).tap();
   await stale;
+  await expect(locality(page)).toHaveValue('San Javier');
   await locality(page).fill('young');
   await page.getByRole('option', { name: 'Young' }).tap();
   await expect(page.locator('.purchase-summary .total')).toContainText('810');
