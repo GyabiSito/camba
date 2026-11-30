@@ -2,7 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { apiMessage, formatDate, formatMoney } from '@camba/shared';
 import { firstValueFrom } from 'rxjs';
-import { Order, orderStatus } from './data-access/order.models';
+import { fulfilmentStatus, Order, orderStatus } from './data-access/order.models';
 import { OrdersApi } from './data-access/orders.api';
 
 @Component({
@@ -23,6 +23,18 @@ export class OrderHistoryPage {
 
   constructor() {
     void this.load(1);
+  }
+
+  protected deliveryStatus(order: Order) {
+    if (order.status !== 'paid') return null;
+    switch (order.fulfilment_status) {
+      case 'unstarted':
+        return 'Pendiente de preparación';
+      case 'completed':
+        return order.shipping_method === 'pickup' ? 'Retirado' : 'Entregado';
+      default:
+        return fulfilmentStatus[order.fulfilment_status] ?? null;
+    }
   }
 
   protected async load(page: number) {

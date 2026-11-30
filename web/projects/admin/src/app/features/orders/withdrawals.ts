@@ -1,13 +1,15 @@
-import { HttpErrorResponse } from '@angular/common/http';
+import { DOCUMENT } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject, linkedSignal, signal } from '@angular/core';
-import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, ParamMap, Router, RouterLink } from '@angular/router';
 import { ApiClient, apiMessage, formatDate } from '@camba/shared';
-import { BehaviorSubject, combineLatest, distinctUntilChanged, firstValueFrom, forkJoin, map, of, switchMap } from 'rxjs';
+import {
+  BehaviorSubject, EMPTY, catchError, combineLatest, distinctUntilChanged, exhaustMap, filter, firstValueFrom,
+  forkJoin, fromEvent, map, merge, of, switchMap, timer,
+} from 'rxjs';
 import { choices, pageNumber, readState, validChoice, type Page } from '../../shared/operations-data';
 import { OperationLoading, OperationPager } from '../../shared/operation-ui';
-import { OrdersApi } from './data-access/orders-api';
 
 type Action = 'review' | 'close' | 'confirm_refund' | 'request_confirmation';
 const statusLabels = {
@@ -22,6 +24,9 @@ type Withdrawal = {
   received_at: string;
   refund_reference: string | null;
   refund_confirmed_at: string | null;
+  mercado_pago_payment_id?: string | null;
+  mercado_pago_operation_number?: string | null;
+  refund_verified?: boolean;
   can_request_confirmation: boolean;
   confirmation_pending: boolean;
   confirmation_requested_by: number | null;
@@ -52,7 +57,7 @@ type Query = ReturnType<typeof query>;
 })
 export class WithdrawalsPage {
   private readonly api = inject(ApiClient);
-  private readonly orders = inject(OrdersApi);
+  private readonly document = inject(DOCUMENT);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly endpoint = '/api/v1/admin/withdrawals';
@@ -64,7 +69,6 @@ export class WithdrawalsPage {
   protected readonly busy = signal<Action | null>(null);
   protected readonly closeReference = signal('');
   protected readonly feedback = signal<{ error: boolean; text: string; reference: string } | null>(null);
-  private readonly rejectedRefund = signal('');
   private readonly queries = this.route.queryParamMap.pipe(map(query), distinctUntilChanged(
     (a, b) => a.q === b.q && a.status === b.status && a.page === b.page && a.reference === b.reference,
   ));
@@ -93,25 +97,32 @@ export class WithdrawalsPage {
     ) : result.value.data;
   });
 
-  private readonly refundTarget = computed(() => {
+  private readonly refreshTarget = computed(() => {
     const item = this.selected();
-    return item?.order_matched && (item.status === 'reviewing' || item.status === 'closed') ? item.order_reference : null;
-  });
-  private readonly refundCheck = toSignal(toObservable(this.refundTarget).pipe(switchMap(reference =>
-    reference ? readState(this.orders.detail(reference).pipe(map(({ data: order, payment }) =>
-      order.reference === reference && order.status === 'refunded' && !!payment.paid_at &&
-      !payment.issues.includes('multiple_approved_payments') &&
-      payment.observations.some(item => item.status === 'refunded' && item.amount_cents === order.total_cents),
-    )), 'No pudimos consultar la verificación del pago.').pipe(map(state => ({ reference, state }))) : of(null),
-  )));
-  protected readonly refund = computed(() => {
-    const check = this.refundCheck();
-    return check?.reference === this.refundTarget() ? check?.state : undefined;
+    return !this.busy() && item?.order_matched && (item.status === 'reviewing' || item.status === 'closed')
+      ? item.reference : null;
   });
   protected readonly refundVerified = computed(() => {
-    const state = this.refund();
-    return state?.status === 'loaded' && state.value && this.rejectedRefund() !== this.reference();
+    const item = this.selected();
+    return !!item?.refund_verified && (item.status === 'reviewing' || item.status === 'closed');
   });
+
+  constructor() {
+    toObservable(this.refreshTarget).pipe(
+      switchMap(reference => reference ? merge(
+        timer(5000, 5000), fromEvent(this.document, 'visibilitychange'),
+      ).pipe(
+        filter(() => this.document.visibilityState === 'visible'),
+        exhaustMap(() => this.api.get<Page<Withdrawal>>(this.endpoint, { page: 1, reference }).pipe(
+          map(response => response.data.find(item => item.reference === reference)),
+          catchError(() => EMPTY),
+        )),
+      ) : EMPTY),
+      takeUntilDestroyed(),
+    ).subscribe(item => {
+      if (item && this.refreshTarget() === item.reference) this.updateCase(item);
+    });
+  }
 
   protected filter(q: string, status: string) {
     void this.router.navigate([], {
@@ -159,19 +170,20 @@ export class WithdrawalsPage {
       const { data } = await firstValueFrom(this.api.patch<{ data: Withdrawal }>(
         this.endpoint + '/' + encodeURIComponent(item.reference), { action },
       ));
-      this.result.update(result => result?.status === 'loaded' ? {
-        ...result, value: { ...result.value, data: result.value.data.map(row => row.reference === item.reference ? data : row) },
-      } : result);
+      this.updateCase(data);
       this.closeReference.set('');
       this.feedback.set({ error: false, text: actionResult[action], reference: item.reference });
       if (this.reference() === item.reference) focus.focus({ preventScroll: true });
     } catch (error) {
-      if (action === 'confirm_refund' && error instanceof HttpErrorResponse && error.status === 409) {
-        this.rejectedRefund.set(item.reference);
-      }
       this.feedback.set({ error: true, text: apiMessage(error, 'No pudimos actualizar la solicitud.'), reference: item.reference });
     } finally {
       this.busy.set(null);
     }
+  }
+
+  private updateCase(data: Withdrawal) {
+    this.result.update(result => result?.status === 'loaded' ? {
+      ...result, value: { ...result.value, data: result.value.data.map(row => row.reference === data.reference ? data : row) },
+    } : result);
   }
 }

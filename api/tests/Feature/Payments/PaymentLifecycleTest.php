@@ -2,7 +2,9 @@
 
 namespace Tests\Feature\Payments;
 
+use App\Actions\Notices\DeliverCommerceNotice;
 use App\Actions\Notices\ProjectCommerceNotices;
+use App\Mail\CommerceNoticeMail;
 use App\Models\Cart;
 use App\Models\Category;
 use App\Models\CommerceNotice;
@@ -19,6 +21,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -259,11 +262,18 @@ class PaymentLifecycleTest extends TestCase
 
     public function test_orders_signed_delivery_and_scheduler_share_idempotent_approval(): void
     {
-        config(['mercadopago.checkout_orders' => true, 'checkout.pickup_address' => 'QA pickup point']);
+        config(['mercadopago.checkout_orders' => true, 'checkout.pickup_address' => 'QA pickup point', 'app.admin_url' => 'https://admin.camba.test']);
+        $admin = $this->adminIdentity();
+        Mail::fake();
         $order = $this->submitLoggedCheckout('orders-approval', keepCart: true);
         Http::fake([
             'https://api.mercadopago.com/v1/orders' => fn (Request $request) => Http::response($this->providerOrder($request['external_reference']), 201),
-            'https://api.mercadopago.com/v1/orders/'.self::ORDERS_ID => fn () => Http::response($this->orderResult($order, 'processed')),
+            'https://api.mercadopago.com/v1/orders/'.self::ORDERS_ID => function () use ($order) {
+                $result = $this->orderResult($order, 'processed');
+                $result['transactions']['payments'][0]['reference'] = ['id' => '183961436800'];
+
+                return Http::response($result);
+            },
         ]);
         $this->start($order, (string) Str::uuid())->assertCreated();
         $this->getJson('/api/v1/orders')->assertOk()->assertJsonMissing(['reference' => $order->reference]);
@@ -277,6 +287,11 @@ class PaymentLifecycleTest extends TestCase
         $order->fresh()->forceFill(['payment_reconcile_at' => now()])->save();
         $this->artisan('camba:reconcile-payments')->assertSuccessful();
         $this->assertDatabaseCount('payments', 1);
+        $this->assertSame('183961436800', Payment::query()->sole()->provider_operation_number);
+        $notice = CommerceNotice::query()->where('kind', CommerceNotice::ADMIN_ORDER_CREATED)->sole();
+        app(DeliverCommerceNotice::class)->execute($notice->id);
+        Mail::assertSent(CommerceNoticeMail::class, fn ($mail) => $mail->hasTo($admin->email)
+            && $mail->content()->with['details']['N.º de operación de Mercado Pago'] === '183961436800');
         $this->assertSame(3, $this->stock($order));
         $this->getJson('/api/v1/cart')->assertOk()->assertJsonCount(0, 'data.items');
         app(ProjectCommerceNotices::class)->execute();

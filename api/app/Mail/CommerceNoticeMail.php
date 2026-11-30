@@ -74,6 +74,7 @@ class CommerceNoticeMail extends Mailable
                 'details' => [
                     'Referencia del pedido' => $order->reference,
                     'Importe del reintegro' => $order->currency.' '.number_format($order->total_cents / 100, 2, ',', '.'),
+                    ...($admin ? $order->originalMercadoPagoPayment()?->mercadoPagoMailDetails() ?? [] : []),
                     ...$this->receipt,
                 ],
                 'actionLabel' => 'Ver pedido',
@@ -131,6 +132,7 @@ class CommerceNoticeMail extends Mailable
                     },
                 },
                 'Total' => 'UYU '.number_format($this->order->total_cents / 100, 2, ',', '.'),
+                ...($adminNotice ? $this->order->originalMercadoPagoPayment()?->mercadoPagoMailDetails() ?? [] : []),
             ] : $this->receipt,
             'notes' => $terms ? ['Derecho de retracto: '.$terms['withdrawal']] : [],
             'contractUrl' => $terms ? $store.'/terminos-y-condiciones?version='.rawurlencode($terms['version']) : null,

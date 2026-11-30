@@ -16,7 +16,7 @@
     </div>
   } @else if (orders().length) {
     <div class="orders-list">
-      <ul class="line-list">
+      <ul class="order-cards" role="list">
         @for (order of orders(); track order.reference) {
           <li class="order-row">
             <div class="order-main">
@@ -27,14 +27,25 @@
               <p class="order-total"><span class="muted small">Total</span><strong class="money">{{ money(order.total_cents) }}</strong></p>
             </div>
             <div class="order-details">
-              <span class="muted">
-                {{ order.shipping_method === 'pickup' ? 'Retiro' : 'Entrega a domicilio' }}
-              </span>
-              <span class="state-chip" [attr.data-status]="order.status">{{ states[order.status] || 'Estado no disponible' }}</span>
+              <dl class="order-statuses">
+                <div>
+                  <dt class="muted small">Pago</dt>
+                  <dd class="state-chip" [attr.data-status]="order.status">{{ states[order.status] || 'Estado no disponible' }}</dd>
+                </div>
+                <div>
+                  <dt class="muted small">{{ order.shipping_method === 'pickup' ? 'Retiro en local' : 'Envío a domicilio' }}</dt>
+                  @if (deliveryStatus(order); as status) {
+                    <dd class="state-chip" [attr.data-status]="order.fulfilment_status">{{ status }}</dd>
+                  } @else {
+                    <dd class="muted small">Sin actualización</dd>
+                  }
+                </div>
+              </dl>
               <a
+                class="button button--quiet"
                 [routerLink]="['/pedidos', order.reference]"
                 [attr.aria-label]="'Ver pedido ' + order.reference.slice(0, 8)"
-                >Ver pedido →</a
+                >Ver pedido <span aria-hidden="true">→</span></a
               >
             </div>
           </li>
