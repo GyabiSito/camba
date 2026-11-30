@@ -22,7 +22,6 @@ type Withdrawal = {
   email: string;
   status: keyof typeof statusLabels;
   received_at: string;
-  refund_reference: string | null;
   refund_confirmed_at: string | null;
   mercado_pago_payment_id?: string | null;
   mercado_pago_operation_number?: string | null;

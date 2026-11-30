@@ -347,6 +347,24 @@ class CheckoutProClient implements MPHttpClient
         return $reference.'_attempt_'.$attemptId;
     }
 
+    public function findOperationNumber(string $orderReference, int $attemptId, int $amountCents): ?string
+    {
+        $reference = self::attemptReference($orderReference, $attemptId);
+        $search = $this->get('/v1/payments/search', ['external_reference' => $reference, 'limit' => 2]);
+        $results = $search['results'] ?? null;
+        if (! in_array($search['paging']['total'] ?? null, [1, '1'], true)
+            || ! is_array($results) || ! array_is_list($results) || count($results) !== 1
+            || ! self::isNumericId($results[0]['id'] ?? null)) {
+            return null;
+        }
+
+        $payment = $this->payment((string) $results[0]['id']);
+
+        return $payment['reference'] === $orderReference && ($payment['attempt_id'] ?? null) === $attemptId
+            && $payment['amount_cents'] === $amountCents && in_array($payment['status'], ['approved', 'refunded', 'charged_back'], true)
+                ? $payment['id'] : null;
+    }
+
     /** @return list<string> Look these IDs up individually before treating them as evidence. */
     public function searchIds(string $reference): array
     {

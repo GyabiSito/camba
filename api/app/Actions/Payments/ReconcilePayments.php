@@ -22,7 +22,11 @@ use Throwable;
 
 class ReconcilePayments
 {
-    public function __construct(private readonly CheckoutProClient $client, private readonly ApplyPaymentEvidence $sync) {}
+    public function __construct(
+        private readonly CheckoutProClient $client,
+        private readonly ApplyPaymentEvidence $sync,
+        private readonly ResolvePaymentOperationNumber $operationNumber,
+    ) {}
 
     public function execute(): void
     {
@@ -256,8 +260,11 @@ class ReconcilePayments
                 $complete = false;
             }
         }
-        $this->sync->execute($order->reference, $evidence, $order->payment_reconcile_token, $checkedAt, $complete,
+        $result = $this->sync->execute($order->reference, $evidence, $order->payment_reconcile_token, $checkedAt, $complete,
             providerOrders: $snapshots);
+        if ($result === 'verified' && $order->paid_at !== null) {
+            $this->operationNumber->execute($order->refresh());
+        }
     }
 
     /** @return Builder<Order> */

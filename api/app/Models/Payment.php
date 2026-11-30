@@ -19,8 +19,6 @@ class Payment extends Model
     {
         $number = $this->operationNumber();
 
-        return $number === null
-            ? ['ID del pago de Mercado Pago' => $this->provider_payment_id]
-            : ['N.º de operación de Mercado Pago' => $number];
+        return $number === null ? [] : ['N.º de operación de Mercado Pago' => $number];
     }
 }

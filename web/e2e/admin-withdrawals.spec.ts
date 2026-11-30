@@ -179,7 +179,9 @@ test('opens a review and records only a reconciled total refund after returning 
   await expect(register).toBeEnabled();
   await register.click();
   await expect(page.getByRole('status')).toContainText('Reintegro confirmado registrado.');
-  await expect(page.getByText('MP-DEMO-451', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Reintegro confirmado' })).toBeVisible();
+  await expect(page.getByText('183961436800', { exact: true })).toBeVisible();
+  await expect(page.getByText('MP-DEMO-451', { exact: true })).toHaveCount(0);
   expect(actions).toEqual(['review', 'confirm_refund']);
   expect(refreshes).toEqual([20000, 45100]);
 });
