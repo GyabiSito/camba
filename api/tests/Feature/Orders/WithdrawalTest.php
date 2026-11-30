@@ -6,6 +6,7 @@ use App\Actions\Notices\DeliverCommerceNotice;
 use App\Mail\CommerceNoticeMail;
 use App\Models\CommerceNotice;
 use App\Models\Order;
+use App\Models\Payment;
 use App\Models\User;
 use App\Models\Withdrawal;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -27,6 +28,12 @@ class WithdrawalTest extends TestCase
         Mail::fake();
         $admin = $this->adminIdentity();
         $linked = $this->orderForReceipt('comprador@camba.test');
+        $paymentId = 'PAY01M4V4XX5CXZ6KF1P3DEMX83VY';
+        $linked->forceFill(['status' => 'paid', 'paid_at' => now(), 'paid_provider_payment_id' => $paymentId])->save();
+        Payment::query()->forceCreate([
+            'order_id' => $linked->id, 'provider_payment_id' => $paymentId, 'status' => 'approved',
+            'amount_cents' => $linked->total_cents, 'provider_updated_at' => '2026-11-27T01:07:00.000Z',
+        ]);
         $input = ['order_reference' => $linked->reference, 'email' => 'no-coincide@camba.test'];
 
         $first = $this->postJson('/api/v1/withdrawals', $input)->assertCreated();
@@ -49,13 +56,16 @@ class WithdrawalTest extends TestCase
             && str_contains($mail->render(), $cta)
             && str_contains($mail->render(), '26/11/2026, 22:07 (Uruguay)')
             && str_contains($mail->render(), 'Todavía no está vinculado')
+            && ! str_contains($mail->render(), $paymentId)
             && ! str_contains($mail->render(), $input['order_reference']));
         Mail::assertSent(CommerceNoticeMail::class, fn ($mail) => $mail->hasTo($admin->email)
             && $mail->envelope()->subject === 'Nueva solicitud de arrepentimiento'
             && str_contains($mail->render(), $linkedCase)
+            && str_contains($mail->render(), $paymentId)
             && str_contains($mail->render(), $linked->reference));
         Mail::assertSent(CommerceNoticeMail::class, fn ($mail) => $mail->hasTo('comprador@camba.test')
-            && $mail->kind === CommerceNotice::WITHDRAWAL_RECEIPT && str_contains($mail->render(), $linkedCase));
+            && $mail->kind === CommerceNotice::WITHDRAWAL_RECEIPT && str_contains($mail->render(), $linkedCase)
+            && ! str_contains($mail->render(), $paymentId));
         Mail::assertNotSent(CommerceNoticeMail::class, fn ($mail) => $mail->hasTo($input['email']));
         Mail::assertSentCount(3);
 
@@ -63,7 +73,11 @@ class WithdrawalTest extends TestCase
         $this->getJson($path)->assertUnauthorized();
         $this->actingAs(User::factory()->create(['role' => 'buyer']))->getJson($path)->assertUnauthorized();
         $this->actingAs($admin, 'admin')->getJson($path)->assertOk()->assertJsonCount(1, 'data')
-            ->assertJsonPath('data.0.reference', $reference)->assertJsonPath('data.0.order_matched', false);
+            ->assertJsonPath('data.0.reference', $reference)->assertJsonPath('data.0.order_matched', false)
+            ->assertJsonPath('data.0.mercado_pago_payment_id', null);
+        $this->getJson('/api/v1/admin/withdrawals?reference='.$linkedCase)->assertOk()
+            ->assertJsonPath('data.0.mercado_pago_payment_id', $paymentId)
+            ->assertJsonPath('data.0.mercado_pago_operation_number', null);
         $casePath = '/api/v1/admin/withdrawals/'.$reference;
         $this->patchJson($casePath, ['action' => 'review'])->assertOk();
         $this->patchJson($casePath, ['action' => 'link_order'])->assertConflict();

@@ -218,9 +218,11 @@ class CheckoutProClient implements MPHttpClient
                 default => null,
             };
             if ($status !== null) {
+                $operationNumber = $payment['reference']['id'] ?? $payment['reference_id'] ?? null;
                 $evidence[$paymentId] = [
                     'id' => $paymentId, 'reference' => $parts[1], 'attempt_id' => (int) $parts[2], 'provider_order_id' => $id,
                     'amount_cents' => $amount, 'status' => $status, 'updated_at' => $updated->format('Y-m-d\TH:i:s.v\Z'),
+                    ...(self::isNumericId($operationNumber) ? ['operation_number' => (string) $operationNumber] : []),
                     ...($status === 'refunded' ? ['refunded_cents' => $amount] : []),
                 ];
             }

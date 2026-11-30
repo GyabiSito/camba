@@ -482,6 +482,7 @@ class OrderCheckoutTest extends TestCase
         $this->actingAs($this->adminIdentity(), 'admin');
         $this->getJson('/api/v1/admin/withdrawals')->assertOk()->assertJsonPath('data.0.order_matched', true);
         $path = '/api/v1/admin/withdrawals/'.$receipt;
+        $detail = '/api/v1/admin/withdrawals?reference='.$receipt;
         $this->patchJson($path, ['action' => 'confirm_refund'])->assertConflict();
         $this->patchJson($path, ['action' => 'review'])->assertOk();
 
@@ -491,7 +492,10 @@ class OrderCheckoutTest extends TestCase
             'amount_cents' => $order->total_cents - 1, 'provider_updated_at' => '2026-11-27T14:00:00.000Z',
         ]);
         $this->patchJson($path, ['action' => 'confirm_refund'])->assertConflict();
+        $this->getJson($detail)->assertOk()->assertJsonPath('data.0.refund_verified', false);
         $payment->forceFill(['amount_cents' => $order->total_cents])->save();
+        $this->getJson($detail)->assertOk()->assertJsonPath('data.0.refund_verified', true)
+            ->assertJsonPath('data.0.mercado_pago_operation_number', '1209876');
         $done = $this->patchJson($path, ['action' => 'confirm_refund'])->assertOk()
             ->assertJsonPath('data.refund_reference', '1209876')->assertJsonPath('data.status', 'refunded');
         $this->patchJson($path, ['action' => 'confirm_refund'])->assertExactJson($done->json());

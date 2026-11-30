@@ -9,6 +9,7 @@ const requested = {
   reference: receipt, order_reference: orderRef, order_matched: true, email: 'comprador@example.test',
   status: 'received', received_at: demoDate, refund_reference: null as string | null,
   refund_confirmed_at: null as string | null,
+  mercado_pago_operation_number: '183961436800',
 };
 const reviewing = { ...requested, reference: '2468ace0-1357-49bd-8246-8ace013579bd', status: 'reviewing', received_at: '2026-11-27T14:45:00Z' };
 const closed = {
@@ -26,6 +27,9 @@ async function mockApi(page: Page, perPage = 2) {
   const actions: string[] = [];
   let refundAmount: number | null = null;
   const refreshes: number[] = [];
+  const detail = (row: typeof requested) => ({
+    ...row, refund_verified: row.order_matched && row.order_reference === orderRef && refundAmount === 45100,
+  });
   await page.route('**/api/**', route => route.fulfill({ status: 503, json: {} }));
   await page.route('**/api/v1/admin/auth/csrf-cookie', route => route.fulfill({ status: 204 }));
   await page.route('**/api/v1/admin/session', route => route.fulfill({
@@ -52,14 +56,14 @@ async function mockApi(page: Page, perPage = 2) {
         row.refund_reference = 'MP-DEMO-451';
         row.refund_confirmed_at = demoDate;
       }
-      return route.fulfill({ json: { data: row } });
+      return route.fulfill({ json: { data: detail(row) } });
     }
     const collectionPage = Number(url.searchParams.get('page') ?? 1);
     const status = url.searchParams.get('status');
     const reference = url.searchParams.get('reference');
     const filtered = rows.filter(row => (!status || row.status === status) && (!reference || row.reference === reference));
     return route.fulfill({
-      json: { data: filtered.slice((collectionPage - 1) * perPage, collectionPage * perPage),
+      json: { data: filtered.slice((collectionPage - 1) * perPage, collectionPage * perPage).map(detail),
         meta: { current_page: collectionPage, last_page: Math.max(1, Math.ceil(filtered.length / perPage)), total: filtered.length },
       },
     });
@@ -84,7 +88,7 @@ async function mockApi(page: Page, perPage = 2) {
       },
     },
   }));
-  return { actions, refreshes };
+  return { actions, refreshes, verifyTotalRefund: () => { refundAmount = 45100; } };
 }
 
 test('dashboard drilldown opens the received inbox; order return preserves search, status and case on desktop and mobile', async ({ page }) => {
@@ -195,6 +199,17 @@ test('closing without a refund requires deliberate confirmation and closed cases
   await expect(close).toHaveCount(0);
   expect(actions).toEqual(['close']);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
+});
+
+test('an open withdrawal displays the verified refund after the provider update', async ({ page }) => {
+  const { actions, verifyTotalRefund } = await mockApi(page);
+  await page.goto(`${inbox}?solicitud=${reviewing.reference}`);
+  await expect(page.getByText('183961436800', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Falta verificar el reintegro total' })).toBeVisible();
+  verifyTotalRefund();
+  await expect(page.getByRole('heading', { name: 'Reintegro total verificado por Mercado Pago' })).toBeVisible({ timeout: 12000 });
+  await expect(page.getByRole('button', { name: 'Registrar reintegro confirmado' })).toBeEnabled();
+  expect(actions).toEqual([]);
 });
 
 test('shows a pending skeleton, recoverable error and true empty state', async ({ page }) => {
