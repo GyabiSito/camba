@@ -23,6 +23,7 @@ class CommerceNoticeMail extends Mailable
         private ?string $buyerName = null,
         private array $receipt = [],
         private ?string $confirmationUrl = null,
+        private ?Order $withdrawalOrder = null,
     ) {}
 
     public function envelope(): Envelope
@@ -133,7 +134,7 @@ class CommerceNoticeMail extends Mailable
                 },
                 'Total' => 'UYU '.number_format($this->order->total_cents / 100, 2, ',', '.'),
                 ...($adminNotice ? $this->order->originalMercadoPagoPayment()?->mercadoPagoMailDetails() ?? [] : []),
-            ] : $this->receipt,
+            ] : $this->receipt + ($this->withdrawalOrder?->originalMercadoPagoPayment()?->mercadoPagoMailDetails() ?? []),
             'notes' => $terms ? ['Derecho de retracto: '.$terms['withdrawal']] : [],
             'contractUrl' => $terms ? $store.'/terminos-y-condiciones?version='.rawurlencode($terms['version']) : null,
             'actionLabel' => $actionLabel,

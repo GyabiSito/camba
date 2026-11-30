@@ -145,7 +145,7 @@ class WithdrawalOwnerConfirmationTest extends TestCase
         // A stale eligibility read must never be able to pair the former address with a newer token.
         $staleEligibility = Mockery::mock(NoticeEligibility::class);
         $staleEligibility->shouldReceive('recipient')->twice()->andReturn($snapshot);
-        (new DeliverCommerceNotice($staleEligibility))->execute($notice->id);
+        $this->app->makeWith(DeliverCommerceNotice::class, ['eligibility' => $staleEligibility])->execute($notice->id);
         Mail::assertSent(CommerceNoticeMail::class, fn ($mail) => $mail->hasTo($previousEmail)
             && parse_url($mail->content()->with['actionUrl'], PHP_URL_FRAGMENT) === $previousToken);
         $confirm = '/api/v1/withdrawals/'.$receipt['reference'].'/confirmation';

@@ -81,7 +81,7 @@
           @if (item.mercado_pago_operation_number; as number) {
             <div><dt>N.º de operación de Mercado Pago</dt><dd class="numeric">{{ number }}</dd></div>
           } @else if (item.mercado_pago_payment_id) {
-            <div><dt>ID del pago de Mercado Pago</dt><dd class="numeric">{{ item.mercado_pago_payment_id }}</dd></div>
+            <div><dt>N.º de operación de Mercado Pago</dt><dd class="muted">No disponible</dd></div>
           }
           @if (item.confirmation_requested_at) {
             <div><dt>Confirmación solicitada</dt><dd>{{ date(item.confirmation_requested_at) }} · {{ item.confirmation_requested_by_admin_id ? 'Admin #' + item.confirmation_requested_by_admin_id : 'Usuario #' + item.confirmation_requested_by }}</dd></div>
@@ -91,10 +91,12 @@
           }
         </dl>
 
-        @if (item.refund_reference) {
+        @if (item.status === 'refunded') {
           <div class="withdrawal-next withdrawal-confirmed">
             <h2>Reintegro confirmado</h2>
-            <p><span class="numeric">{{ item.refund_reference }}</span> · <time [attr.datetime]="item.refund_confirmed_at">{{ date(item.refund_confirmed_at) }}</time></p>
+            @if (item.refund_confirmed_at; as confirmedAt) {
+              <p><time [attr.datetime]="confirmedAt">{{ date(confirmedAt) }} (Uruguay)</time></p>
+            }
           </div>
         } @else {
           <div class="withdrawal-next">
