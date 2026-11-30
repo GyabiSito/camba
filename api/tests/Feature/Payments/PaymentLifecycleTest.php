@@ -224,6 +224,39 @@ class PaymentLifecycleTest extends TestCase
         Http::assertSentCount(2);
     }
 
+    public function test_buyer_refresh_confirms_a_known_orders_payment_without_waiting_for_scheduler(): void
+    {
+        config(['mercadopago.checkout_orders' => true, 'checkout.pickup_address' => 'QA pickup point']);
+        $order = $this->submitLoggedCheckout('orders-return-approval', keepCart: true);
+        $state = 'processing';
+        Http::fake([
+            'https://api.mercadopago.com/v1/orders' => fn (Request $request) => Http::response($this->providerOrder($request['external_reference']), 201),
+            'https://api.mercadopago.com/v1/orders/'.self::ORDERS_ID => function () use ($order, &$state) {
+                return Http::response($this->orderResult($order, $state));
+            },
+        ]);
+        $this->start($order, (string) Str::uuid())->assertCreated();
+        $path = "/api/v1/orders/$order->reference/payments/refresh";
+        $this->postJson($path)->assertAccepted();
+        $this->assertSame('pending_payment', $order->fresh()->status->value);
+        $this->assertNotNull($order->fresh()->payment_reconcile_at);
+
+        $state = 'processed';
+        $this->postJson($path)->assertAccepted();
+        Http::assertSentCount(2);
+
+        $this->travel(16)->seconds();
+        $this->postJson($path)->assertAccepted();
+        $this->getJson("/api/v1/orders/$order->reference")->assertOk()->assertJsonPath('data.status', 'paid');
+        $this->assertSame(self::TRANSACTION_ID, $order->fresh()->paid_provider_payment_id);
+        $this->postJson($path)->assertAccepted();
+        $this->assertDatabaseCount('payment_webhook_events', 0);
+        $this->assertDatabaseCount('payments', 1);
+        $this->assertSame(3, $this->stock($order));
+        $this->getJson('/api/v1/cart')->assertOk()->assertJsonCount(0, 'data.items');
+        Http::assertSentCount(3);
+    }
+
     public function test_orders_signed_delivery_and_scheduler_share_idempotent_approval(): void
     {
         config(['mercadopago.checkout_orders' => true, 'checkout.pickup_address' => 'QA pickup point']);

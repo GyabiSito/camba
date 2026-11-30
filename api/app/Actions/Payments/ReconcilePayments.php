@@ -11,6 +11,7 @@ use App\Models\PaymentAttempt;
 use App\Models\PaymentWebhookEvent;
 use App\Payments\CheckoutProClient;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -97,6 +98,35 @@ class ReconcilePayments
     private function applyOrder(array $snapshot): string
     {
         return $this->sync->execute($snapshot['order_reference'], [], providerOrders: [$snapshot]);
+    }
+
+    public function confirmOnBuyerRefresh(Order $order): void
+    {
+        if (! in_array($order->status, [OrderStatus::PendingPayment, OrderStatus::PaymentReview], true)
+            || $order->reservation_expires_at === null || ! $this->client->isConfigured()
+            || ($order->payment_reconcile_failures > 0 && $order->payment_reconcile_at?->isFuture())) {
+            return;
+        }
+
+        $attempt = PaymentAttempt::query()->where('order_id', $order->id)->latest('id')->first();
+        if (! $attempt?->usesOrders() || $attempt->provider_order_id === null
+            || ! Cache::add('checkout-buyer-refresh:'.$order->id, true, 15)) {
+            return;
+        }
+
+        try {
+            $snapshot = $this->client->order($attempt->provider_order_id);
+        } catch (RuntimeException|InvalidArgumentException $error) {
+            PaymentLog::failure('payment.refresh.lookup', PaymentLog::order($order), $error, $order->id,
+                'provider_unavailable', $order->reference, $attempt->id);
+
+            return;
+        }
+
+        if ($snapshot['state'] === 'processed' && $snapshot['detail'] === 'accredited'
+            && $snapshot['order_reference'] === $order->reference && $snapshot['attempt_id'] === $attempt->id) {
+            $this->applyOrder($snapshot);
+        }
     }
 
     public function cancel(Order $order): void

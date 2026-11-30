@@ -9,9 +9,9 @@ Apply the reservation migration before serving the new checkout. If reverting to
 | Request | Result |
 | --- | --- |
 | `POST /api/v1/orders/{reference}/payments` | Requires the owning buyer's first-party session, CSRF token and a UUID `Idempotency-Key` header. The body is empty. |
-| `POST /api/v1/orders/{reference}/payments/refresh` | Owner only; `202` queues or preserves a scheduled server lookup. |
+| `POST /api/v1/orders/{reference}/payments/refresh` | Owner only; `202` preserves or schedules reconciliation. Camba also checks for immediate accreditation on a known Orders attempt. |
 | `POST /api/v1/orders/{reference}/payments/cancel` | Owner only. Orders only; `200` for a final result, `202` while still unconfirmed. |
-| `POST /api/v1/admin/orders/{reference}/payments/refresh` | Verified administrator only; the same `202` behavior. |
+| `POST /api/v1/admin/orders/{reference}/payments/refresh` | Verified administrator only; `202` preserves or schedules reconciliation. |
 | `GET /api/v1/orders/{reference}` | The owner reads the latest order status. Polling this route never contacts the provider. |
 
 Start returns `data.status`, `data.checkout_url` and `data.expires_at`. A new ready checkout returns `201`; resuming a ready attempt returns its existing URL with `200`. `202` means creation is in progress. An uncertain creation returns `409` with no redirect. An Orders retry during the reservation can replay only the persisted key and body; ambiguous legacy Preferences are not posted again. Another owner's order remains `404`. Redirect responses are private and cannot be stored by HTTP caches.
@@ -24,7 +24,7 @@ A buyer can hold one unpaid Checkout Pro reservation at a time. Changing the car
 2. Run Laravel's scheduler in the background. It calls `camba:reconcile-payments` once per minute. The same command runs one bounded inbox/order batch from a trusted shell; it is safe to repeat. Do not direct it to real credentials during tests.
 3. Orders uses `GET /v1/orders/{order_id}`; if creation lost its response, search for the exact attempt reference first. Preferences still search the reference and re-fetch numeric payment IDs. The adapter checks collector, mode and currency; Camba checks the attempt, reference and exact amount. Lookup errors reschedule with bounded backoff. A known Orders checkout must reach a terminal state before an unpaid reservation is released, even after the local deadline.
 
-Refresh requests never make a provider call inline or bypass a scheduled backoff. A browser return can request a refresh and read the owned order instead of trusting a query parameter. A chargeback or refund is saved and flagged for review, not automatically restocked or refunded again.
+A browser return can request a refresh and read the owned order. A buyer refresh can check the latest known Orders attempt at most once per order every 15 seconds, respecting provider failure backoff. Only a verified accreditation can update the order on that path. Other states, provider errors, and unknown Orders IDs go through scheduled reconciliation. A chargeback or refund is saved and flagged for review, not automatically restocked or refunded again.
 
 ## Inventory and incident handling
 
