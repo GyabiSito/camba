@@ -302,6 +302,45 @@ class PaymentLifecycleTest extends TestCase
             ->assertJsonPath('payment.attempt.status', 'approved');
     }
 
+    public function test_missing_activity_number_is_resolved_by_attempt_for_admin_notices_and_previous_orders(): void
+    {
+        config(['mercadopago.checkout_orders' => true, 'checkout.pickup_address' => 'QA pickup point', 'app.admin_url' => 'https://admin.camba.test']);
+        $admin = $this->adminIdentity();
+        Mail::fake();
+        $order = $this->submitLoggedCheckout('orders-activity-number');
+        $number = 183961436800;
+        Http::fake([
+            'https://api.mercadopago.com/v1/orders' => fn (Request $request) => Http::response($this->providerOrder($request['external_reference']), 201),
+            'https://api.mercadopago.com/v1/orders/'.self::ORDERS_ID => fn () => Http::response($this->orderResult($order, 'processed')),
+            'https://api.mercadopago.com/v1/payments/search*' => fn () => Http::response([
+                'paging' => ['total' => 1], 'results' => [['id' => $number]],
+            ]),
+            'https://api.mercadopago.com/v1/payments/'.$number => fn () => Http::response($this->managedPayment($order, $number, 'approved')),
+        ]);
+        $this->start($order, (string) Str::uuid())->assertCreated();
+        $this->postJson("/api/v1/orders/$order->reference/payments/refresh")->assertAccepted();
+        Http::assertSentCount(2);
+        $payment = $order->fresh()->originalMercadoPagoPayment();
+        $this->assertSame(self::TRANSACTION_ID, $payment->provider_payment_id);
+        $this->assertNull($payment->operationNumber());
+
+        $notice = CommerceNotice::query()->where('kind', CommerceNotice::ADMIN_ORDER_CREATED)->sole();
+        app(DeliverCommerceNotice::class)->execute($notice->id);
+        Mail::assertSent(CommerceNoticeMail::class, fn ($mail) => $mail->hasTo($admin->email)
+            && $mail->content()->with['details']['N.º de operación de Mercado Pago'] === (string) $number);
+        $this->assertSame((string) $number, $payment->fresh()->operationNumber());
+        Http::assertSent(fn (Request $request) => str_starts_with($request->url(), 'https://api.mercadopago.com/v1/payments/search?')
+            && str_contains($request->url(), 'external_reference='.CheckoutProClient::attemptReference($order->reference, $payment->payment_attempt_id)));
+
+        $payment->fresh()->forceFill(['provider_operation_number' => null])->save();
+        $order->fresh()->forceFill(['payment_reconcile_at' => null])->save();
+        $this->actingAs($admin, 'admin')->postJson("/api/v1/admin/orders/$order->reference/payments/refresh")->assertAccepted();
+        $this->artisan('camba:reconcile-payments')->assertSuccessful();
+        $this->assertSame((string) $number, $payment->fresh()->operationNumber());
+        $this->assertSame(self::TRANSACTION_ID, $order->fresh()->paid_provider_payment_id);
+        $this->assertDatabaseCount('payments', 1);
+    }
+
     public function test_orders_expiry_waits_for_terminal_evidence_before_releasing_stock(): void
     {
         config(['mercadopago.checkout_orders' => true, 'checkout.pickup_address' => 'QA pickup point']);

@@ -61,7 +61,7 @@ class WithdrawalTest extends TestCase
         Mail::assertSent(CommerceNoticeMail::class, fn ($mail) => $mail->hasTo($admin->email)
             && $mail->envelope()->subject === 'Nueva solicitud de arrepentimiento'
             && str_contains($mail->render(), $linkedCase)
-            && str_contains($mail->render(), $paymentId)
+            && ! str_contains($mail->render(), $paymentId)
             && str_contains($mail->render(), $linked->reference));
         Mail::assertSent(CommerceNoticeMail::class, fn ($mail) => $mail->hasTo('comprador@camba.test')
             && $mail->kind === CommerceNotice::WITHDRAWAL_RECEIPT && str_contains($mail->render(), $linkedCase)

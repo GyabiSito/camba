@@ -2,6 +2,7 @@
 
 namespace App\Actions\Notices;
 
+use App\Actions\Payments\ResolvePaymentOperationNumber;
 use App\Mail\CommerceNoticeMail;
 use App\Mail\TransactionalEmail;
 use App\Models\CommerceNotice;
@@ -15,7 +16,10 @@ use Throwable;
 
 class DeliverCommerceNotice
 {
-    public function __construct(private readonly NoticeEligibility $eligibility) {}
+    public function __construct(
+        private readonly NoticeEligibility $eligibility,
+        private readonly ResolvePaymentOperationNumber $operationNumber,
+    ) {}
 
     public function execute(int $id): void
     {
@@ -48,6 +52,7 @@ class DeliverCommerceNotice
                     ($notice->kind === CommerceNotice::BUYER_WITHDRAWAL_RESOLVED ? 'Fecha de cierre' : 'Fecha de recepción') => $notice->source_at->toImmutable()->tz(config('store.timezone'))->format('d/m/Y, H:i').' (Uruguay)',
                 ] : [];
                 $reference = $recipient[1];
+                $withdrawalOrder = null;
                 if ($notice->kind === CommerceNotice::ADMIN_TOTAL_REFUND && $order) {
                     $case = Withdrawal::verifiedReferenceFor($order);
                     if ($case !== null) {
@@ -56,12 +61,17 @@ class DeliverCommerceNotice
                 }
                 if ($notice->kind === CommerceNotice::ADMIN_WITHDRAWAL_RECEIVED) {
                     $reference = $recipient[2];
-                    $verifiedOrder = Withdrawal::query()->find($notice->subject_id)?->verifiedOrder();
-                    $receipt['Pedido'] = $verifiedOrder?->reference ?? 'Todavía no está vinculado';
-                    $receipt += $verifiedOrder?->originalMercadoPagoPayment()?->mercadoPagoMailDetails() ?? [];
+                    $withdrawalOrder = Withdrawal::query()->find($notice->subject_id)?->verifiedOrder();
+                    $receipt['Pedido'] = $withdrawalOrder?->reference ?? 'Todavía no está vinculado';
                 }
                 $confirmationUrl = $recipient['confirmation_url'] ?? null;
-                $message = new CommerceNoticeMail($notice->id, $notice->kind, $reference, $order, TransactionalEmail::support(), $buyerName, $receipt, $confirmationUrl);
+                $operationOrder = match ($notice->kind) {
+                    CommerceNotice::ADMIN_ORDER_CREATED, CommerceNotice::ADMIN_TOTAL_REFUND => $order,
+                    CommerceNotice::ADMIN_WITHDRAWAL_RECEIVED => $withdrawalOrder,
+                    default => null,
+                };
+                $message = new CommerceNoticeMail($notice->id, $notice->kind, $reference, $order, TransactionalEmail::support(),
+                    $buyerName, $receipt, $confirmationUrl, $withdrawalOrder);
             } catch (Throwable) {
                 $notice->forceFill($this->preparationFailure($notice->attempts))->save();
 
@@ -69,14 +79,17 @@ class DeliverCommerceNotice
             }
             $notice->forceFill(['state' => 'sending', 'started_at' => now(), 'error_code' => null])->save();
 
-            return [$notice, $recipient, $pendingMail, $message];
+            return [$notice, $recipient, $pendingMail, $message, $operationOrder];
         }, 3);
         if ($claim === null) {
             return;
         }
-        [$notice, $recipient, $pendingMail, $message] = $claim;
+        [$notice, $recipient, $pendingMail, $message, $operationOrder] = $claim;
 
         try {
+            if ($operationOrder !== null) {
+                $this->operationNumber->execute($operationOrder);
+            }
             $currentRecipient = $this->eligibility->recipient($notice);
         } catch (Throwable) {
             $this->finish($notice, $this->preparationFailure($notice->attempts));
