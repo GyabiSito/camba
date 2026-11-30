@@ -2,7 +2,6 @@
   <header class="page-header">
     <p><a routerLink="/cuenta">Mi cuenta</a></p>
     <h1>Tus compras</h1>
-    <p class="muted">Acá aparecen los pedidos de tu cuenta o de tu sesión como invitado.</p>
   </header>
   @if (loading()) {
     <div role="status" class="shop-skeleton" aria-label="Cargando compras">
@@ -66,9 +65,6 @@
   } @else {
     <div class="shop-panel">
       <h2>Todavía no hay compras</h2>
-      <p class="muted">
-        Si hiciste un pedido como invitado, consultalo en el mismo navegador y sesión.
-      </p>
       <div class="actions"><a class="button" routerLink="/tienda">Ir a la tienda</a></div>
     </div>
   }

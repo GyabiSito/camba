@@ -121,13 +121,6 @@ type AuthMode = 'login' | 'register' | 'forgot';
             </button>
           </p>
         </div>
-        <div class="listed">
-          <p class="muted small">
-            Los pedidos hechos como invitado se consultan en la sesión en que se crearon. No se
-            transfieren al ingresar.
-          </p>
-          <a routerLink="/pedidos">Consultar compras anteriores como invitado</a>
-        </div>
       }
     </section>
   `,
