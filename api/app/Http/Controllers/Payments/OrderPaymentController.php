@@ -28,11 +28,12 @@ class OrderPaymentController
         ]], $status)->header('Cache-Control', 'private, no-store');
     }
 
-    public function refresh(OrderSessionRequest $request, string $reference, RequestPaymentRefresh $refresh): Response
+    public function refresh(OrderSessionRequest $request, string $reference, RequestPaymentRefresh $refresh, ReconcilePayments $reconcile): Response
     {
         $order = Order::query()->owned($request->user('web')?->id, $request->session()->getId())
             ->where('reference', $reference)->firstOrFail();
         $refresh->execute($order);
+        $reconcile->confirmOnBuyerRefresh($order);
 
         return response('', 202)->header('Cache-Control', 'private, no-store');
     }

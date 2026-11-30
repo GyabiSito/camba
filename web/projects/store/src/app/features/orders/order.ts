@@ -134,7 +134,7 @@ export class OrderPage {
     if (this.busy() || this.paying() || this.cancelling()) return;
     this.busy.set(true);
     this.paymentError.set('');
-    this.message.set('Estamos consultando el estado del pedido.');
+    this.message.set(this.returnMentionsPayment ? '' : 'Estamos consultando el estado del pedido.');
     try {
       if (paymentsEnabled)
         await firstValueFrom(this.client.refreshPayment(this.reference));
@@ -153,14 +153,14 @@ export class OrderPage {
       }
       this.message.set(
         this.awaitingPayment() && this.order()?.payment_state !== 'pending'
-          ? 'Todavía no pudimos confirmar el pago. Podés volver a consultar en unos minutos.'
+          ? 'La confirmación puede demorar. Podés volver a consultar desde Tus compras.'
           : '',
       );
     } catch {
       await this.load();
-      this.paymentError.set(
-        'No pudimos solicitar la actualización. Podés volver a intentar más tarde.',
-      );
+      if (this.awaitingPayment()) {
+        this.paymentError.set('No pudimos solicitar la actualización. Podés volver a intentar más tarde.');
+      }
       this.message.set('');
     } finally {
       this.busy.set(false);

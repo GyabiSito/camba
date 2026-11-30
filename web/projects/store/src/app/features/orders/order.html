@@ -14,8 +14,8 @@
     <div class="shop-columns">
       <div class="stack">
         <section class="shop-panel payment-panel" aria-labelledby="payment-title">
+          @let checkingReturn = returnMentionsPayment && current.status === 'pending_payment' && !rejectionConfirmed();
           <div class="payment-heading">
-            @let checkingReturn = returnMentionsPayment && current.status === 'pending_payment' && current.payment_state !== 'pending' && !rejectionConfirmed();
             <h2 id="payment-title">
               @if (current.status === 'paid') { Pedido confirmado }
               @else if (rejectionConfirmed()) { El pago no se completó }
@@ -41,8 +41,8 @@
             <p class="muted">
               @if (!current.reservation_expires_at) {
                 Los productos se reservan al abrir Mercado Pago.
-              } @else if (current.payment_state === 'pending') {
-                Estamos verificando el pago. Consultá el estado desde acá.
+              } @else if (current.payment_state === 'pending' || checkingReturn) {
+                Estamos verificando el pago con Mercado Pago. Si ya pagaste, esperá la confirmación.
               } @else {
                 La reserva vence el {{ date(current.reservation_expires_at) }}.
               }
@@ -108,7 +108,7 @@
               } @else {
                 <a routerLink="/carrito" class="button button--quiet">Volver al carrito</a>
               }
-              @if (current.checkout_cancelable) {
+              @if (current.checkout_cancelable && !checkingReturn) {
                 <button type="button" class="button button--quiet"
                   [disabled]="busy() || paying() || cancelling()"
                   [attr.aria-expanded]="confirmCancellation()"
@@ -118,7 +118,7 @@
                 </button>
               }
             </div>
-            @if (current.checkout_cancelable && confirmCancellation()) {
+            @if (current.checkout_cancelable && !checkingReturn && confirmCancellation()) {
               <p class="muted">La reserva se libera si Mercado Pago confirma la cancelación. Los productos quedan en tu carrito.</p>
               <div id="payment-cancel-options" class="actions" [attr.aria-busy]="cancelling()">
                 <button type="button" class="button button--quiet" [disabled]="cancelling() || busy() || paying()"
