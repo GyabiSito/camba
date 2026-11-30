@@ -135,6 +135,7 @@ test('Checkout Pro opens on explicit payment and the order waits for verified ev
           fulfilment_status: state === 'approved' ? 'preparing' : data.fulfilment_status,
           payment_state: state === 'approved' ? null : state,
           reservation_expires_at: starts ? data.reservation_expires_at : null,
+          checkout_cancelable: starts > 0 && state !== 'approved',
         },
       },
     });
@@ -156,7 +157,9 @@ test('Checkout Pro opens on explicit payment and the order waits for verified ev
   await page.getByRole('link', { name: 'Volver a Camba' }).click();
   await expect(page).toHaveURL(origin + '/pedidos/' + reference);
   await expect(page.getByRole('heading', { name: 'Estamos confirmando el pago' })).toBeVisible();
+  await expect(page.getByText(/Si ya pagaste, esperá la confirmación/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Pagar con Mercado Pago' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Cancelar pago', exact: true })).toHaveCount(0);
   await expect(page.getByText('Pago confirmado', { exact: true })).toHaveCount(0);
   await expect.poll(() => refreshes).toBe(1);
 
