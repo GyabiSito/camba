@@ -56,8 +56,9 @@ class DeliverCommerceNotice
                 }
                 if ($notice->kind === CommerceNotice::ADMIN_WITHDRAWAL_RECEIVED) {
                     $reference = $recipient[2];
-                    $receipt['Pedido'] = Withdrawal::query()->find($notice->subject_id)?->verifiedOrder()?->reference
-                        ?? 'Todavía no está vinculado';
+                    $verifiedOrder = Withdrawal::query()->find($notice->subject_id)?->verifiedOrder();
+                    $receipt['Pedido'] = $verifiedOrder?->reference ?? 'Todavía no está vinculado';
+                    $receipt += $verifiedOrder?->originalMercadoPagoPayment()?->mercadoPagoMailDetails() ?? [];
                 }
                 $confirmationUrl = $recipient['confirmation_url'] ?? null;
                 $message = new CommerceNoticeMail($notice->id, $notice->kind, $reference, $order, TransactionalEmail::support(), $buyerName, $receipt, $confirmationUrl);

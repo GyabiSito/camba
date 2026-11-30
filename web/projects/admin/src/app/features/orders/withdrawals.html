@@ -78,6 +78,11 @@
             </dd>
           </div>
           <div><dt>Correo de la solicitud</dt><dd>{{ item.email }}</dd></div>
+          @if (item.mercado_pago_operation_number; as number) {
+            <div><dt>N.º de operación de Mercado Pago</dt><dd class="numeric">{{ number }}</dd></div>
+          } @else if (item.mercado_pago_payment_id) {
+            <div><dt>ID del pago de Mercado Pago</dt><dd class="numeric">{{ item.mercado_pago_payment_id }}</dd></div>
+          }
           @if (item.confirmation_requested_at) {
             <div><dt>Confirmación solicitada</dt><dd>{{ date(item.confirmation_requested_at) }} · {{ item.confirmation_requested_by_admin_id ? 'Admin #' + item.confirmation_requested_by_admin_id : 'Usuario #' + item.confirmation_requested_by }}</dd></div>
           }
@@ -108,19 +113,12 @@
                 <p>Los datos no se pudieron verificar. Podés revisar y cerrar el caso, pero no registrar un reintegro desde esta solicitud.</p>
               }
             } @else if (refundVerified()) {
-              <h2>Reintegro total verificado</h2>
+              <h2>Reintegro total verificado por Mercado Pago</h2>
               <p>Registrá la confirmación para que quede asociada a la solicitud. Esta acción no mueve dinero.</p>
               <button type="button" class="button" [disabled]="busy()" (click)="act(item, 'confirm_refund', title)">Registrar reintegro confirmado</button>
             } @else if (item.order_matched) {
-              @if (!refund() || refund()?.status === 'loading') {
-                <camba-operation-loading label="Consultando la verificación del pago" [rows]="1" />
-              } @else {
-                <h2>Falta verificar el reintegro total</h2>
-                <p>Entrá en el pedido, solicitá la verificación del pago y volvé a esta solicitud.</p>
-                @if (refund()?.status === 'error') {
-                  <p class="ops-error" role="alert">No pudimos consultar el pago. Podés reintentar desde el pedido.</p>
-                }
-              }
+              <h2>Falta verificar el reintegro total</h2>
+              <p>El estado se actualiza acá cuando Mercado Pago confirma el reintegro. También podés solicitar la verificación desde el pedido.</p>
             } @else {
               <h2>Cerrada sin reintegro registrado</h2>
             }

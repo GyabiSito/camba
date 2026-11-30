@@ -29,7 +29,7 @@ class ApplyPaymentEvidence
     /**
      * The caller has fetched and authenticated every supplied payment with CheckoutProClient.
      *
-     * @param  list<array{id:string,reference:string,amount_cents:int,status:string,updated_at:string,attempt_id?:int}>  $evidence
+     * @param  list<array{id:string,reference:string,amount_cents:int,status:string,updated_at:string,attempt_id?:int,operation_number?:string}>  $evidence
      */
     public function execute(
         string $reference, array $evidence, ?string $lease = null, ?DateTimeInterface $checkedAt = null, bool $complete = false,
@@ -219,6 +219,7 @@ class ApplyPaymentEvidence
                 'order_id' => $order->id,
                 'payment_attempt_id' => $attempt?->id,
                 'provider_payment_id' => $id,
+                'provider_operation_number' => $evidence['operation_number'] ?? null,
                 'amount_cents' => $evidence['amount_cents'],
                 'provider_updated_at' => $date,
                 'status' => $state,
@@ -234,6 +235,9 @@ class ApplyPaymentEvidence
             $this->flag($order, 'conflicting_provider_timestamp');
 
             return false;
+        }
+        if ($payment->provider_operation_number === null && isset($evidence['operation_number'])) {
+            $payment->forceFill(['provider_operation_number' => $evidence['operation_number']])->save();
         }
         if ($comparison <= 0) {
             return true;

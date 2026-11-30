@@ -68,6 +68,12 @@ class Order extends Model
         return $this->belongsTo(User::class, 'user_id');
     }
 
+    public function originalMercadoPagoPayment(): ?Payment
+    {
+        return $this->paid_provider_payment_id === null ? null : Payment::query()
+            ->where('order_id', $this->id)->where('provider_payment_id', $this->paid_provider_payment_id)->first();
+    }
+
     public function hasPaymentEvidenceConflict(): bool
     {
         return array_intersect($this->payment_issues ?? [], ['provider_evidence_mismatch', 'conflicting_provider_timestamp']) !== [];
