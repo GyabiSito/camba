@@ -39,26 +39,38 @@ const openPayment = (page: Page) => page.getByRole('button', { name: 'Pagar con 
 test('a connection failure can retry opening the same order with the same key', async ({ page }) => {
   await checkout(page, 'retry', 503);
   let orders = 0;
-  const attempts: { path: string; key: string }[] = [];
+  const attempts: { path: string; key: string; body: unknown }[] = [];
   page.on('request', request => {
     if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/orders') orders++;
   });
   await page.route('**/api/v1/orders/*/payments', route => {
-    attempts.push({ path: new URL(route.request().url()).pathname, key: route.request().headers()['idempotency-key'] });
+    attempts.push({ path: new URL(route.request().url()).pathname, key: route.request().headers()['idempotency-key'], body: route.request().postDataJSON() });
     return attempts.length === 1
       ? route.fulfill({ status: 503, json: { message: 'No disponible' } })
       : route.fulfill({ status: 201, json: { data: { status: 'ready', checkout_url: sandbox } } });
+  });
+  await page.route(/\/api\/v1\/orders\/[^/?]+$/, async route => {
+    const response = await route.fetch();
+    const { data } = await response.json();
+    await route.fulfill({ response, json: { data: { ...data, checkout_accepts_identification: true } } });
   });
   await page.route(sandbox, route => route.fulfill({ status: 200, body: 'Checkout Pro fixture' }));
 
   await confirmOrder(page);
   await expect(page).toHaveURL(/\/pedidos\//);
   expect(attempts).toHaveLength(0);
+  const document = page.getByLabel(/Cédula uruguaya del pagador/);
+  await document.fill('1.234.X67-8');
+  await openPayment(page);
+  await expect(page.getByRole('alert')).toContainText('Ingresá una cédula uruguaya de 7 u 8 dígitos');
+  expect(attempts).toHaveLength(0);
+  await document.fill('1.234.567-8');
   await openPayment(page);
   await expect(page.getByRole('alert')).toContainText('Podés volver a solicitar el enlace');
   await page.getByRole('button', { name: 'Reintentar apertura del pago' }).click();
   await expect(page).toHaveURL(sandbox);
   expect(orders).toBe(1);
+  expect(attempts[0].body).toEqual({ payer_document: '12345678' });
   expect(attempts).toEqual([attempts[0], attempts[0]]);
 });
 

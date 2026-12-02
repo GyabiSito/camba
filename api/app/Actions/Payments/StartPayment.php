@@ -15,6 +15,7 @@ use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Monolog\Level;
 use RuntimeException;
+use SensitiveParameter;
 use Throwable;
 
 class StartPayment
@@ -22,11 +23,11 @@ class StartPayment
     public function __construct(private readonly CheckoutProClient $client, private readonly CheckoutReservation $reservation) {}
 
     /** @return array{PaymentAttempt, int} */
-    public function execute(?int $userId, string $sessionId, string $reference, string $idempotencyKey): array
+    public function execute(?int $userId, string $sessionId, string $reference, string $idempotencyKey, #[SensitiveParameter] ?string $payerDocument = null): array
     {
         $knownOrder = null;
         try {
-            return $this->start($userId, $sessionId, $reference, $idempotencyKey, $knownOrder);
+            return $this->start($userId, $sessionId, $reference, $idempotencyKey, $knownOrder, $payerDocument);
         } catch (Throwable $error) {
             PaymentLog::failure('payment.start', $knownOrder === null ? PaymentLog::attempt() : PaymentLog::order($knownOrder),
                 $error, $knownOrder?->id, reference: $knownOrder?->reference);
@@ -36,9 +37,9 @@ class StartPayment
     }
 
     /** @return array{PaymentAttempt, int} */
-    private function start(?int $userId, string $sessionId, string $reference, string $idempotencyKey, ?Order &$knownOrder): array
+    private function start(?int $userId, string $sessionId, string $reference, string $idempotencyKey, ?Order &$knownOrder, #[SensitiveParameter] ?string $payerDocument): array
     {
-        [$order, $attempt, $replayCreate] = DB::transaction(function () use ($userId, $sessionId, $reference, $idempotencyKey, &$knownOrder): array {
+        [$order, $attempt, $replayCreate] = DB::transaction(function () use ($userId, $sessionId, $reference, $idempotencyKey, &$knownOrder, $payerDocument): array {
             // Serialize starts for different orders owned by the same buyer.
             Cart::lockOwner(Cart::ownerKey($userId, $sessionId));
             $order = Order::query()->owned($userId, $sessionId)->where('reference', $reference)->lockForUpdate()->firstOrFail();
@@ -91,7 +92,7 @@ class StartPayment
                     ])->toArray();
                 $attempt->forceFill(['provider_create_payload' => $this->client->orderPayload(
                     $order->reference, $attempt->id, $lines, $order->shipping_cents, $order->total_cents,
-                    $order->contact ?? [], $order->buyer?->created_at,
+                    $order->contact ?? [], $order->buyer?->created_at, $payerDocument,
                 )])->save();
             }
             $order->payment_reconcile_at = now()->addMinute();

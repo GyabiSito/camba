@@ -99,7 +99,8 @@ class PaymentLifecycleTest extends TestCase
         $this->assertDatabaseCount('payment_attempts', 1);
         Http::assertSentCount(1);
         Http::assertSent(fn (Request $request) => $request['items'][0]['category_id'] === 'test'
-            && ! array_key_exists('description', $request['items'][0]));
+            && ! array_key_exists('description', $request['items'][0])
+            && ! array_key_exists('identification', $request['payer']));
     }
 
     public function test_changed_product_price_or_stock_stops_payment_without_reserving(): void
@@ -125,6 +126,13 @@ class PaymentLifecycleTest extends TestCase
         $order = $this->submitLoggedCheckout('orders-timeout', keepCart: true);
         $product = Product::findOrFail($order->items()->firstOrFail()->product_id);
         $product->update(['description' => 'Remera de algodón.']);
+        $this->getJson("/api/v1/orders/$order->reference")->assertOk()
+            ->assertJsonPath('data.checkout_accepts_identification', true);
+        $this->start($order, (string) Str::uuid(), ['payer_document' => '1.234.X67-8'])
+            ->assertUnprocessable()->assertJsonValidationErrors('payer_document');
+        $this->assertNull($order->fresh()->reservation_expires_at);
+        $this->assertDatabaseCount('payment_attempts', 0);
+        Http::assertNothingSent();
         $sent = [];
         Http::fake(['https://api.mercadopago.com/v1/orders' => function (Request $request) use (&$sent) {
             $sent[] = [$request->header('X-Idempotency-Key'), $request->data()];
@@ -134,7 +142,8 @@ class PaymentLifecycleTest extends TestCase
 
             return Http::response($this->providerOrder($request['external_reference']), 201);
         }]);
-        $this->start($order, (string) Str::uuid())->assertConflict()->assertJsonPath('data.status', 'uncertain');
+        $this->start($order, (string) Str::uuid(), ['payer_document' => '1.234.567-8'])
+            ->assertConflict()->assertJsonPath('data.status', 'uncertain')->assertDontSee('12345678');
         $product->update(['description' => 'Descripción modificada después del primer intento.']);
         $this->start($order, (string) Str::uuid())->assertCreated()->assertJsonPath('data.checkout_url', self::ORDERS_URL);
         $this->start($order, (string) Str::uuid())->assertOk()->assertJsonPath('data.checkout_url', self::ORDERS_URL);
@@ -152,6 +161,7 @@ class PaymentLifecycleTest extends TestCase
         $this->assertSame(1, $sent[0][1]['config']['payment_method']['max_installments']);
         $this->assertSame([
             'email' => 'buyer-log@example.test', 'first_name' => 'QA', 'last_name' => 'checkout',
+            'identification' => ['type' => 'CI', 'number' => '12345678'],
         ], $sent[0][1]['payer']);
         $this->assertSame(
             $order->buyer->created_at->format('Y-m-d\TH:i:s.vP'),
@@ -162,6 +172,9 @@ class PaymentLifecycleTest extends TestCase
             'external_code' => 'LOG-orders-timeout', 'category_id' => 'test', 'description' => 'Remera de algodón.',
         ]], $sent[0][1]['items']);
         $this->assertStringNotContainsString('buyer-log@example.test', $attempt->getRawOriginal('provider_create_payload'));
+        $this->assertStringNotContainsString('12345678', $attempt->getRawOriginal('provider_create_payload'));
+        $this->getJson("/api/v1/orders/$order->reference")->assertOk()
+            ->assertJsonMissingPath('data.checkout_accepts_identification')->assertDontSee('12345678');
         $this->assertSame(3, $this->stock($order));
         $this->postJson("/api/v1/cart/checkout/$order->reference/resume")->assertOk()
             ->assertJsonPath('data.checkout_url', self::ORDERS_URL);
@@ -1566,9 +1579,9 @@ class PaymentLifecycleTest extends TestCase
         return Product::query()->findOrFail($order->items()->firstOrFail()->product_id)->stock;
     }
 
-    private function start(Order $order, string $idempotencyKey): TestResponse
+    private function start(Order $order, string $idempotencyKey, array $body = []): TestResponse
     {
-        return $this->postJson("/api/v1/orders/$order->reference/payments", [], ['Idempotency-Key' => $idempotencyKey]);
+        return $this->postJson("/api/v1/orders/$order->reference/payments", $body, ['Idempotency-Key' => $idempotencyKey]);
     }
 
     private function webhook(int $id, string $requestId, bool $valid = true): TestResponse

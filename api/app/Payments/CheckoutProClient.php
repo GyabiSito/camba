@@ -17,6 +17,7 @@ use MercadoPago\Net\MPRequest;
 use MercadoPago\Net\MPResponse;
 use Ramsey\Uuid\Uuid;
 use RuntimeException;
+use SensitiveParameter;
 use TypeError;
 
 class CheckoutProClient implements MPHttpClient
@@ -83,6 +84,7 @@ class CheckoutProClient implements MPHttpClient
         int $total,
         array $contact,
         ?DateTimeInterface $registeredAt,
+        #[SensitiveParameter] ?string $payerDocument = null,
     ): array {
         $origin = $this->publicOrigin() ?? throw new RuntimeException('Checkout Pro needs a public HTTPS storefront origin.');
         $amount = fn (int $cents): string => sprintf('%d.%02d', intdiv($cents, 100), $cents % 100);
@@ -127,6 +129,9 @@ class CheckoutProClient implements MPHttpClient
                 'first_name' => $name[0],
                 'last_name' => $name[1] ?? '',
             ], static fn (string $value): bool => $value !== '');
+            if ($payerDocument !== null) {
+                $payload['payer']['identification'] = ['type' => 'CI', 'number' => $payerDocument];
+            }
         }
         if ($registeredAt !== null) {
             $payload['additional_info'] = ['payer.registration_date' => $registeredAt->format('Y-m-d\TH:i:s.vP')];

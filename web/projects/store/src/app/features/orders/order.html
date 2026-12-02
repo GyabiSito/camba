@@ -69,6 +69,15 @@
               información.
             </p>
           }
+          @if (mayOpenPayment() && current.checkout_accepts_identification) {
+            <label class="field">
+              Cédula uruguaya del pagador (opcional)
+              <input #documentNumber type="text" inputmode="numeric" autocomplete="off" maxlength="16"
+                [value]="payerDocument()" [disabled]="paying() || busy() || uncertain()"
+                (input)="payerDocument.set(documentNumber.value)" aria-describedby="payer-document-note">
+              <small id="payer-document-note">Si la ingresás, se comparte con Mercado Pago para validar el pago.</small>
+            </label>
+          }
           @if (error()) {
             <p role="alert" class="notice problem">{{ error() }}</p>
           }
