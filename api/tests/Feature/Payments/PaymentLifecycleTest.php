@@ -149,7 +149,7 @@ class PaymentLifecycleTest extends TestCase
         $this->assertSame('manual', $sent[0][1]['processing_mode']);
         $this->assertSame('PT10M', $sent[0][1]['expiration_time']);
         $this->assertSame('CAMBA', $sent[0][1]['config']['statement_descriptor']);
-        $this->assertSame(1, $sent[0][1]['config']['payment_method']['max_installments']);
+        $this->assertSame(12, $sent[0][1]['config']['payment_method']['max_installments']);
         $this->assertSame([
             'email' => 'buyer-log@example.test', 'first_name' => 'QA', 'last_name' => 'checkout',
         ], $sent[0][1]['payer']);
