@@ -55,18 +55,14 @@ test('only a confirmed payment updates the cart badge without reloading and keep
   await expect.poll(testApi.refreshes).toBe(1);
   const before = testApi.cartReads();
   await page.evaluate(() => { document.documentElement.dataset.cartBadgeProbe = 'same-document'; });
-
-  testApi.setStatus('rejected');
-  await expect(page.getByRole('heading', { name: 'El pago no se completó' })).toBeVisible();
-  await expect(testApi.badge(5)).toBeVisible();
-  expect(testApi.cartReads()).toBe(before);
+  await expect(page.getByRole('button', { name: 'Consultar estado del pago' })).toHaveCount(0);
 
   testApi.setCart([kept]);
   testApi.setStatus('paid');
-  await page.getByRole('button', { name: 'Consultar estado del pago' }).click();
-  await expect.poll(testApi.refreshes).toBe(2);
   await expect(page.getByRole('heading', { name: 'Pedido confirmado' })).toBeVisible();
   await expect(testApi.badge(3)).toBeVisible();
+  expect(testApi.refreshes()).toBe(1);
+  expect(testApi.cartReads()).toBe(before + 1);
   expect(await page.evaluate(() => document.documentElement.dataset.cartBadgeProbe)).toBe('same-document');
 
   await testApi.badge(3).click();
@@ -74,6 +70,20 @@ test('only a confirmed payment updates the cart badge without reloading and keep
   await expect(page.getByRole('link', { name: kept.product.name })).toBeVisible();
   await expect(page.getByRole('link', { name: purchased.product.name })).toHaveCount(0);
   await expect(testApi.badge(3)).toBeVisible();
+});
+
+test('a rejected payment leaves the cart badge unchanged', async ({ page }) => {
+  const testApi = await fixture(page);
+  await page.goto(testApi.orderPath + '?retorno=mercadopago&status=approved');
+  await expect(page.getByText('Pago pendiente', { exact: true })).toBeVisible();
+  await expect(testApi.badge(5)).toBeVisible();
+  await expect.poll(testApi.refreshes).toBe(1);
+  const before = testApi.cartReads();
+
+  testApi.setStatus('rejected');
+  await expect(page.getByRole('heading', { name: 'El pago no se completó' })).toBeVisible();
+  await expect(testApi.badge(5)).toBeVisible();
+  expect(testApi.cartReads()).toBe(before);
 });
 
 test('opening Tu carrito reconciles a stale badge and hides zero units', async ({ page }) => {

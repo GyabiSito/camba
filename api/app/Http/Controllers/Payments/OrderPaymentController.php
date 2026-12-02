@@ -34,7 +34,7 @@ class OrderPaymentController
         $order = Order::query()->owned($request->user('web')?->id, $request->session()->getId())
             ->where('reference', $reference)->firstOrFail();
         $refresh->execute($order);
-        $reconcile->confirmOnBuyerRefresh($order);
+        $reconcile->confirmOnBuyerRefresh($order, closeUnpaid: $request->input('left_checkout') === true);
 
         return response('', 202)->header('Cache-Control', 'private, no-store');
     }

@@ -620,6 +620,16 @@ class PaymentLifecycleTest extends TestCase
 
     public function test_orders_explicit_cancel_checks_the_provider_before_releasing_once(): void
     {
+        $this->assertUnpaidOrderClosesOnRequest(false);
+    }
+
+    public function test_orders_return_without_paying_checks_the_provider_before_releasing_once(): void
+    {
+        $this->assertUnpaidOrderClosesOnRequest(true);
+    }
+
+    private function assertUnpaidOrderClosesOnRequest(bool $returning): void
+    {
         config(['mercadopago.checkout_orders' => true, 'checkout.pickup_address' => 'QA pickup point']);
         $order = $this->submitLoggedCheckout('orders-cancel', keepCart: true);
         $state = 'created';
@@ -638,13 +648,67 @@ class PaymentLifecycleTest extends TestCase
             },
         ]);
         $this->start($order, (string) Str::uuid())->assertCreated();
-        $route = "/api/v1/orders/$order->reference/payments/cancel";
-        $this->postJson($route)->assertOk()->assertJsonPath('data.status', 'payment_expired');
-        $this->postJson($route)->assertOk()->assertJsonPath('data.status', 'payment_expired');
+        $route = "/api/v1/orders/$order->reference/payments/".($returning ? 'refresh' : 'cancel');
+        if ($returning) {
+            $this->postJson($route, ['left_checkout' => true])->assertAccepted();
+            $this->postJson($route, ['left_checkout' => true])->assertAccepted();
+        } else {
+            $this->postJson($route)->assertOk()->assertJsonPath('data.status', 'payment_expired');
+            $this->postJson($route)->assertOk()->assertJsonPath('data.status', 'payment_expired');
+        }
         $this->assertSame(1, $cancelCalls);
         $this->assertSame(5, $this->stock($order));
         $this->getJson('/api/v1/cart')->assertOk()->assertJsonCount(1, 'data.items');
         $this->getJson("/api/v1/orders/$order->reference")->assertOk()->assertJsonPath('data.checkout_restartable', true);
+    }
+
+    public function test_orders_return_without_payment_hints_preserves_a_payment_that_started_processing(): void
+    {
+        config(['mercadopago.checkout_orders' => true, 'checkout.pickup_address' => 'QA pickup point']);
+        $order = $this->submitLoggedCheckout('orders-return-processing', keepCart: true);
+        $state = 'action_required';
+        Http::fake([
+            'https://api.mercadopago.com/v1/orders' => fn (Request $request) => Http::response($this->providerOrder($request['external_reference']), 201),
+            'https://api.mercadopago.com/v1/orders/'.self::ORDERS_ID => function () use ($order, &$state) {
+                return Http::response($this->orderResult($order, $state));
+            },
+        ]);
+        $this->start($order, (string) Str::uuid())->assertCreated();
+        $route = "/api/v1/orders/$order->reference/payments/refresh";
+        $this->postJson($route, ['left_checkout' => true])->assertAccepted();
+        $this->assertSame('pending_payment', $order->fresh()->status->value);
+        $this->assertNull($order->fresh()->stock_released_at);
+
+        $this->travel(16)->seconds();
+        $state = 'processed';
+        $this->postJson($route, ['left_checkout' => true])->assertAccepted();
+        $this->assertSame('paid', $order->fresh()->status->value);
+        $this->assertSame(3, $this->stock($order));
+        Http::assertNotSent(fn (Request $request) => str_ends_with($request->url(), '/cancel'));
+    }
+
+    public function test_orders_return_keeps_approval_if_payment_completes_during_cancellation(): void
+    {
+        config(['mercadopago.checkout_orders' => true, 'checkout.pickup_address' => 'QA pickup point']);
+        $order = $this->submitLoggedCheckout('orders-return-cancel-race', keepCart: true);
+        $state = 'created';
+        Http::fake([
+            'https://api.mercadopago.com/v1/orders' => fn (Request $request) => Http::response($this->providerOrder($request['external_reference']), 201),
+            'https://api.mercadopago.com/v1/orders/'.self::ORDERS_ID => function () use ($order, &$state) {
+                return Http::response($this->orderResult($order, $state));
+            },
+            'https://api.mercadopago.com/v1/orders/'.self::ORDERS_ID.'/cancel' => function () use (&$state) {
+                $state = 'processed';
+
+                return Http::response([], 409);
+            },
+        ]);
+        $this->start($order, (string) Str::uuid())->assertCreated();
+        $this->postJson("/api/v1/orders/$order->reference/payments/refresh", ['left_checkout' => true])->assertAccepted();
+        $this->assertSame('paid', $order->fresh()->status->value);
+        $this->assertNull($order->fresh()->stock_released_at);
+        $this->assertSame(3, $this->stock($order));
+        $this->getJson('/api/v1/cart')->assertOk()->assertJsonCount(0, 'data.items');
     }
 
     public function test_orders_failed_payment_is_not_commercial_and_releases_only_once(): void
@@ -667,6 +731,9 @@ class PaymentLifecycleTest extends TestCase
         ]);
         $firstKey = (string) Str::uuid();
         $this->start($order, $firstKey)->assertCreated();
+        $this->postJson("/api/v1/orders/$order->reference/payments/refresh")->assertAccepted();
+        $this->assertSame('payment_expired', $order->fresh()->status->value);
+        Http::assertNotSent(fn (Request $request) => str_ends_with($request->url(), '/cancel'));
         $this->providerOrderWebhook('orders-failed')->assertOk();
         $this->providerOrderWebhook('orders-failed-duplicate')->assertOk();
         $this->artisan('camba:reconcile-payments')->assertSuccessful();
