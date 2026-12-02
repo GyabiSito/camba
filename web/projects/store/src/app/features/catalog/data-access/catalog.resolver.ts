@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { inject, RESPONSE_INIT } from '@angular/core';
 import { ResolveFn } from '@angular/router';
 import { ApiClient, Page, StoreClassification, StoreProduct } from '@camba/shared';
@@ -37,7 +38,13 @@ export const resolveCatalog: ResolveFn<PageResult<CatalogData>> = (route) => {
       kind: 'ready',
       data: { products, categories: categories.data, brands: brands.data },
     }) as const),
-    catchError(() => {
+    catchError((error: unknown) => {
+      if (response) {
+        const details = error instanceof HttpErrorResponse
+          ? { status: error.status, path: error.url?.split('?')[0] }
+          : { status: 'unexpected' };
+        console.warn('Camba catalog SSR request failed', details);
+      }
       markUnavailable(response);
       return of({ kind: 'unavailable' } as const);
     }),

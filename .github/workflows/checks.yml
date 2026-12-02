@@ -147,7 +147,10 @@ jobs:
           docker compose -p "$CAMBA_COMPOSE_PROJECT" "${prod[@]}" config --format json |
             jq -e --arg project "$CAMBA_COMPOSE_PROJECT" --arg prefix "$CAMBA_EDGE_ALIAS_PREFIX" '
               .name == $project and .volumes.postgres.name == ($project + "_postgres") and
-              (.services | .api.networks.edge.aliases == [($prefix + "-api")] and
+              .networks.backend.internal == true and
+              (.services | .api.networks.backend.aliases == [($project + "-internal-api")] and
+               .store.environment.CAMBA_SSR_API_ORIGIN == ("http://" + $project + "-internal-api:8080") and
+               .api.networks.edge.aliases == [($prefix + "-api")] and
                .store.networks.edge.aliases == [($prefix + "-store")] and
                .admin.networks.edge.aliases == [($prefix + "-admin")])
             '

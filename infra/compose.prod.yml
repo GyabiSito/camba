@@ -64,7 +64,7 @@ services:
     cap_drop: [ALL]
     networks: [backend]
     environment:
-      CAMBA_SSR_API_ORIGIN: http://api:8080
+      CAMBA_SSR_API_ORIGIN: http://${CAMBA_COMPOSE_PROJECT:?Set the approved production Compose project}-internal-api:8080
       CAMBA_PUBLIC_STORE_ORIGIN: ${CAMBA_APP_URL:?Set the public HTTPS origin}
       NG_ALLOWED_HOSTS: ${CAMBA_STORE_ALLOWED_HOSTS:-127.0.0.1,localhost}
     healthcheck:
@@ -100,7 +100,9 @@ services:
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]
     depends_on: [api-fpm]
-    networks: [backend]
+    networks:
+      backend:
+        aliases: ["${CAMBA_COMPOSE_PROJECT:?Set the approved production Compose project}-internal-api"]
     volumes:
       - public-media:/var/www/html/storage/app/public:ro
     healthcheck:
