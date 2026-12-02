@@ -141,6 +141,33 @@ class CommerceNoticeTest extends TestCase
         $this->assertSame(1, CommerceNotice::where('kind', 'low_stock')->count());
     }
 
+    public function test_paid_order_email_puts_the_accepted_retract_notice_in_an_attachment(): void
+    {
+        $order = $this->order(User::factory()->create(), [
+            'status' => 'paid',
+            'checkout_managed' => true,
+            'paid_at' => now(),
+            'terms_version' => '2026-11-27',
+            'terms_snapshot' => [
+                'version' => '2026-11-27',
+                'sections' => [['title' => 'Envío', 'text' => 'Entrega según las condiciones aceptadas.']],
+                'withdrawal' => 'Podés ejercer el retracto según las condiciones aceptadas.',
+            ],
+        ]);
+
+        (new CommerceNoticeMail(1, 'order_created', $order->reference, $order))
+            ->assertSeeInHtml('Pago confirmado')->assertSeeInText('Pago confirmado')
+            ->assertDontSeeInHtml('Derecho de retracto')->assertDontSeeInText('Derecho de retracto')
+            ->assertSeeInHtml('/terminos-y-condiciones?version=2026-11-27')
+            ->assertHasAttachedData(
+                "Camba\nCondiciones de tu compra · 2026-11-27\nPedido: {$order->reference}\n\n"
+                ."Envío\nEntrega según las condiciones aceptadas.\n\n"
+                ."Derecho de retracto\nPodés ejercer el retracto según las condiciones aceptadas.\n",
+                'condiciones-de-compra.txt',
+                ['mime' => 'text/plain'],
+            );
+    }
+
     public function test_retired_payment_reminders_are_not_projected_or_delivered(): void
     {
         Queue::fake();

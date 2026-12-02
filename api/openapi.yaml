@@ -479,6 +479,7 @@ paths:
             changes when a new payment is recorded. For a prepared Checkout Pro order,
             reservation_expires_at is null until payment starts. The optional
             data.checkout_restartable flag indicates the buyer can begin a new order from the cart.
+            The optional data.checkout_accepts_identification flag indicates that the buyer can provide a document for the new Orders checkout.
             Only data.status paid confirms an order ready for preparation.
         '400': { description: First-party session required }
         '404': { description: 'Missing, foreign, or expired order' }
@@ -492,6 +493,15 @@ paths:
       externalDocs: { url: docs/payment-lifecycle.md }
       parameters:
         - { name: Idempotency-Key, in: header, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                payer_document:
+                  type: string
+                  description: Optional Uruguayan identity card number of 7 or 8 digits. Spaces, dots and hyphens are ignored. Used only when creating a new Mercado Pago Order.
       responses:
         '200': { description: Existing eligible attempt with private checkout URL }
         '201': { description: Newly created checkout with private checkout URL }
@@ -502,7 +512,7 @@ paths:
         '404': { description: Order not found for the current session }
         '409': { description: Order or stock changed, another payment is open, or provider creation is uncertain }
         '419': { description: Missing or invalid CSRF token }
-        '422': { description: Invalid idempotency key }
+        '422': { description: Invalid idempotency key or payer document }
   /api/v1/orders/{reference}/payments/refresh:
     parameters:
       - { name: reference, in: path, required: true, schema: { type: string, format: uuid } }

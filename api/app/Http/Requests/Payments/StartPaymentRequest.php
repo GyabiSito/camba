@@ -25,6 +25,11 @@ class StartPaymentRequest extends OrderSessionRequest
     {
         parent::prepareForValidation();
         $this->merge(['idempotency_key' => Str::lower($this->header('Idempotency-Key', ''))]);
+        $document = $this->input('payer_document');
+        if (is_string($document)) {
+            $document = str_replace(['.', '-', ' '], '', $document);
+            $this->merge(['payer_document' => $document === '' ? null : $document]);
+        }
     }
 
     /** @return array<string, list<string>> */
@@ -32,6 +37,7 @@ class StartPaymentRequest extends OrderSessionRequest
     {
         return [
             'idempotency_key' => ['required', 'uuid'],
+            'payer_document' => ['nullable', 'string', 'regex:/\A[0-9]{7,8}\z/'],
             'amount_cents' => ['missing'],
             'total_cents' => ['missing'],
             'payment_id' => ['missing'],

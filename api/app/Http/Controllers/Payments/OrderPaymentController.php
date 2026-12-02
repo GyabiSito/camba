@@ -19,6 +19,7 @@ class OrderPaymentController
     {
         [$attempt, $status] = $start->execute(
             $request->user('web')?->id, $request->session()->getId(), $reference, $request->validated('idempotency_key'),
+            $request->validated('payer_document'),
         );
 
         return response()->json(['data' => [
