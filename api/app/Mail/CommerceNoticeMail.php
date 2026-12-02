@@ -6,6 +6,7 @@ use App\Commerce\PurchaseTerms;
 use App\Enums\OrderStatus;
 use App\Models\CommerceNotice;
 use App\Models\Order;
+use Illuminate\Mail\Attachment;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
@@ -87,9 +88,7 @@ class CommerceNoticeMail extends Mailable
         }
 
         $adminNotice = $this->kind === CommerceNotice::ADMIN_ORDER_CREATED;
-        $terms = $this->kind === 'order_created' && $this->order?->terms_version !== null
-            ? ($this->order->terms_snapshot ?? PurchaseTerms::read($this->order->terms_version))
-            : null;
+        $terms = $this->purchaseTerms();
         [$actionLabel, $actionUrl] = match (true) {
             $adminNotice => ['Ver pedido', TransactionalEmail::adminOrderUrl($this->reference ?? '') ?? throw new LogicException('Missing Admin origin.')],
             $this->kind === CommerceNotice::ADMIN_WITHDRAWAL_RECEIVED => ['Abrir solicitud', TransactionalEmail::adminWithdrawalUrl($this->reference ?? '') ?? throw new LogicException('Missing Admin origin.')],
@@ -135,11 +134,36 @@ class CommerceNoticeMail extends Mailable
                 'Total' => 'UYU '.number_format($this->order->total_cents / 100, 2, ',', '.'),
                 ...($adminNotice ? $this->order->originalMercadoPagoPayment()?->mercadoPagoMailDetails() ?? [] : []),
             ] : $this->receipt + ($this->withdrawalOrder?->originalMercadoPagoPayment()?->mercadoPagoMailDetails() ?? []),
-            'notes' => $terms ? ['Derecho de retracto: '.$terms['withdrawal']] : [],
+            'notes' => $terms && $this->order->status !== OrderStatus::Paid ? ['Derecho de retracto: '.$terms['withdrawal']] : [],
             'contractUrl' => $terms ? $store.'/terminos-y-condiciones?version='.rawurlencode($terms['version']) : null,
             'actionLabel' => $actionLabel,
             'actionUrl' => $actionUrl,
         ] + $this->support);
+    }
+
+    /** @return list<Attachment> */
+    public function attachments(): array
+    {
+        $terms = $this->purchaseTerms();
+        if ($terms === null || $this->order->status !== OrderStatus::Paid) {
+            return [];
+        }
+
+        $sections = array_map(static fn (array $section): string => $section['title']."\n".$section['text'], $terms['sections']);
+        $contract = implode("\n\n", [
+            "Camba\nCondiciones de tu compra · ".$terms['version']."\nPedido: ".$this->order->reference,
+            ...$sections,
+            "Derecho de retracto\n".$terms['withdrawal'],
+        ])."\n";
+
+        return [Attachment::fromData(static fn (): string => $contract, 'condiciones-de-compra.txt')->withMime('text/plain')];
+    }
+
+    private function purchaseTerms(): ?array
+    {
+        return $this->kind === 'order_created' && $this->order?->terms_version !== null
+            ? ($this->order->terms_snapshot ?? PurchaseTerms::read($this->order->terms_version))
+            : null;
     }
 
     private function title(): string

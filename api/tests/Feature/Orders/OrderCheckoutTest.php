@@ -401,7 +401,7 @@ class OrderCheckoutTest extends TestCase
         $this->keepSession($quote);
         $payload = $this->payload($items, 'pickup', $quote->json('data.shipping_options.0.quote_token'));
 
-        $this->place([...$payload, 'terms_version' => '2026-11-27'])->assertConflict();
+        $this->place([...$payload, 'terms_version' => '2026-11-27-v2'])->assertConflict();
         $this->assertDatabaseCount('orders', 0);
         $this->assertSame(10, $product->fresh()->stock);
 

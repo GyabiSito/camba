@@ -99,7 +99,7 @@ class CheckoutProClientTest extends TestCase
     public static function preferencePolicies(): array
     {
         return [
-            'one installment' => [['payment_methods' => ['installments' => 1, 'default_installments' => 1]]],
+            'up to twelve installments' => [['payment_methods' => ['installments' => 12]]],
             'explicit window' => [[
                 'expires' => true,
                 'expiration_date_from' => '2026-11-26T17:47:00.000+00:00',

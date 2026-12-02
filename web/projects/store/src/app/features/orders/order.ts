@@ -37,6 +37,7 @@ export class OrderPage {
   protected readonly notFound = signal(false);
   protected readonly error = signal('');
   protected readonly paymentError = signal('');
+  protected readonly payerDocument = signal('');
   protected readonly message = signal('');
   protected readonly uncertain = signal(false);
   protected readonly returned = signal(false);
@@ -203,13 +204,20 @@ export class OrderPage {
       !this.browser
     )
       return;
+    const payerDocument = this.order()?.checkout_accepts_identification
+      ? this.payerDocument().replace(/[. -]/g, '')
+      : '';
+    if (payerDocument && !/^[0-9]{7,8}$/.test(payerDocument)) {
+      this.paymentError.set('Ingresá una cédula uruguaya de 7 u 8 dígitos o dejá el campo vacío.');
+      return;
+    }
     this.paying.set(true);
     this.paymentError.set('');
     this.message.set('');
     try {
       this.paymentKey ??= this.browser.crypto.randomUUID();
       if (await this.client.redirectToPayment(
-        this.reference, this.paymentKey, this.browser, this.order()?.payment_rejection,
+        this.reference, this.paymentKey, this.browser, this.order()?.payment_rejection, payerDocument,
       )) return;
       this.message.set(
         'Estamos preparando el enlace de pago. Probá abrirlo de nuevo en un momento.',

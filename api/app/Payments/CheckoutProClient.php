@@ -17,11 +17,14 @@ use MercadoPago\Net\MPRequest;
 use MercadoPago\Net\MPResponse;
 use Ramsey\Uuid\Uuid;
 use RuntimeException;
+use SensitiveParameter;
 use TypeError;
 
 class CheckoutProClient implements MPHttpClient
 {
     private const API = 'https://api.mercadopago.com';
+
+    private const MAX_INSTALLMENTS = 12;
 
     private const CHECKOUT_HOSTS = ['www.mercadopago.com.uy', 'mercadopago.com.uy', 'www.mercadopago.com', 'mercadopago.com'];
 
@@ -53,7 +56,7 @@ class CheckoutProClient implements MPHttpClient
             'notification_url' => $origin.'/api/v1/webhooks/mercadopago?source_news=webhooks',
             'auto_return' => 'approved',
             'binary_mode' => true,
-            'payment_methods' => ['installments' => 1, 'default_installments' => 1],
+            'payment_methods' => ['installments' => self::MAX_INSTALLMENTS],
             'expires' => true,
             'expiration_date_from' => now()->format('Y-m-d\TH:i:s.vP'),
             'expiration_date_to' => $expires->format('Y-m-d\TH:i:s.vP'),
@@ -83,6 +86,7 @@ class CheckoutProClient implements MPHttpClient
         int $total,
         array $contact,
         ?DateTimeInterface $registeredAt,
+        #[SensitiveParameter] ?string $payerDocument = null,
     ): array {
         $origin = $this->publicOrigin() ?? throw new RuntimeException('Checkout Pro needs a public HTTPS storefront origin.');
         $amount = fn (int $cents): string => sprintf('%d.%02d', intdiv($cents, 100), $cents % 100);
@@ -115,7 +119,7 @@ class CheckoutProClient implements MPHttpClient
             'config' => [
                 'statement_descriptor' => 'CAMBA',
                 'online' => ['success_url' => $return, 'failure_url' => $return, 'pending_url' => $return, 'auto_return' => 'all'],
-                'payment_method' => ['max_installments' => 1],
+                'payment_method' => ['max_installments' => self::MAX_INSTALLMENTS],
             ],
         ];
 
@@ -127,6 +131,9 @@ class CheckoutProClient implements MPHttpClient
                 'first_name' => $name[0],
                 'last_name' => $name[1] ?? '',
             ], static fn (string $value): bool => $value !== '');
+            if ($payerDocument !== null) {
+                $payload['payer']['identification'] = ['type' => 'CI', 'number' => $payerDocument];
+            }
         }
         if ($registeredAt !== null) {
             $payload['additional_info'] = ['payer.registration_date' => $registeredAt->format('Y-m-d\TH:i:s.vP')];

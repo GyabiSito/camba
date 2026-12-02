@@ -25,11 +25,11 @@ export class OrdersApi {
     }
   }
 
-  async redirectToPayment(reference: string, key: string, browser: Window, previousRejection = '') {
+  async redirectToPayment(reference: string, key: string, browser: Window, previousRejection = '', payerDocument?: string) {
     const { data } = await firstValueFrom(
       this.client.post<Data<{ status: string; checkout_url: string | null }>>(
         this.base + '/' + encodeURIComponent(reference) + '/payments',
-        undefined,
+        payerDocument ? { payer_document: payerDocument } : undefined,
         { 'Idempotency-Key': key },
       ),
     );
