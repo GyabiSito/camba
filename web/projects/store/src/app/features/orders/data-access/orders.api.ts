@@ -13,7 +13,10 @@ export class OrdersApi {
 
   list(page: number) { return this.client.get<Page<Order>>(this.base, { page }); }
   get(reference: string) { return this.client.get<Data<Order>>(this.base + '/' + encodeURIComponent(reference)); }
-  refreshPayment(reference: string) { return this.client.post<void>(this.base + '/' + encodeURIComponent(reference) + '/payments/refresh'); }
+  refreshPayment(reference: string, leftCheckout = false) {
+    return this.client.post<void>(this.base + '/' + encodeURIComponent(reference) + '/payments/refresh',
+      leftCheckout ? { left_checkout: true } : undefined);
+  }
   cancelPayment(reference: string) {
     return this.client.post<Data<{ status: string }>>(this.base + '/' + encodeURIComponent(reference) + '/payments/cancel');
   }

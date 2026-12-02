@@ -104,7 +104,7 @@ class ReconcilePayments
         return $this->sync->execute($snapshot['order_reference'], [], providerOrders: [$snapshot]);
     }
 
-    public function confirmOnBuyerRefresh(Order $order): void
+    public function confirmOnBuyerRefresh(Order $order, bool $closeUnpaid = false): void
     {
         if (! in_array($order->status, [OrderStatus::PendingPayment, OrderStatus::PaymentReview], true)
             || $order->reservation_expires_at === null || ! $this->client->isConfigured()
@@ -127,10 +127,24 @@ class ReconcilePayments
             return;
         }
 
-        if ($snapshot['state'] === 'processed' && $snapshot['detail'] === 'accredited'
-            && $snapshot['order_reference'] === $order->reference && $snapshot['attempt_id'] === $attempt->id) {
-            $this->applyOrder($snapshot);
+        if ($snapshot['order_reference'] !== $order->reference || $snapshot['attempt_id'] !== $attempt->id
+            || $snapshot['amount_cents'] !== $order->total_cents || $order->currency !== 'UYU') {
+            return;
         }
+        if ($closeUnpaid && $snapshot['unpaid_checkout'] && ! $attempt->status->closed()
+            && $order->status === OrderStatus::PendingPayment && ! $order->hasBlockingCheckoutPayment()
+            && ! $order->hasPaymentEvidenceConflict()
+            && ($attempt->provider_order_updated_at === null || strcmp($snapshot['updated_at'], $attempt->provider_order_updated_at) >= 0)) {
+            try {
+                $snapshot = $this->cancelAndRead($order, $attempt);
+            } catch (RuntimeException|InvalidArgumentException $error) {
+                PaymentLog::failure('payment.order.cancel_lookup', PaymentLog::order($order), $error, $order->id,
+                    'provider_unavailable', $order->reference, $attempt->id);
+
+                return;
+            }
+        }
+        $this->applyOrder($snapshot);
     }
 
     public function cancel(Order $order): void
@@ -140,29 +154,34 @@ class ReconcilePayments
         if ($order->status !== OrderStatus::PendingPayment || $attempt->status->closed()) {
             return;
         }
-        $correlation = PaymentLog::order($order);
         try {
             $snapshot = $this->client->order($attempt->provider_order_id);
             abort_unless($snapshot['order_reference'] === $order->reference && $snapshot['attempt_id'] === $attempt->id
                 && $snapshot['amount_cents'] === $order->total_cents && $order->currency === 'UYU', 409, 'La orden de Mercado Pago no coincide.');
             if (in_array($snapshot['state'], ['created', 'action_required'], true)) {
-                try {
-                    $this->client->cancelOrder($attempt->provider_order_id, $attempt->provider_create_key);
-                } catch (RuntimeException|InvalidArgumentException $error) {
-                    PaymentLog::failure('payment.order.cancel', $correlation, $error, $order->id,
-                        'cancel_result_unknown', $order->reference, $attempt->id);
-                }
-                // Even if the cancellation reply was lost, only the authoritative GET can release stock.
-                $snapshot = $this->client->order($attempt->provider_order_id);
+                $snapshot = $this->cancelAndRead($order, $attempt);
             }
             $this->applyOrder($snapshot);
         } catch (RuntimeException|InvalidArgumentException $error) {
             if ($error instanceof HttpExceptionInterface) {
                 throw $error;
             }
-            PaymentLog::failure('payment.order.cancel_lookup', $correlation, $error, $order->id,
+            PaymentLog::failure('payment.order.cancel_lookup', PaymentLog::order($order), $error, $order->id,
                 'provider_unavailable', $order->reference, $attempt->id);
         }
+    }
+
+    private function cancelAndRead(Order $order, PaymentAttempt $attempt): array
+    {
+        try {
+            $this->client->cancelOrder($attempt->provider_order_id, $attempt->provider_create_key);
+        } catch (RuntimeException|InvalidArgumentException $error) {
+            PaymentLog::failure('payment.order.cancel', PaymentLog::order($order), $error, $order->id,
+                'cancel_result_unknown', $order->reference, $attempt->id);
+        }
+
+        // Only the authoritative GET can release stock, including when the cancellation response was lost.
+        return $this->client->order($attempt->provider_order_id);
     }
 
     private function reconcileOrder(int $id, string &$correlation): void

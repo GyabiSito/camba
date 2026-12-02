@@ -1,4 +1,4 @@
-import { DOCUMENT, isPlatformBrowser } from '@angular/common';
+import { DOCUMENT, isPlatformBrowser, Location } from '@angular/common';
 import { Component, computed, DestroyRef, inject, PLATFORM_ID, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
@@ -25,6 +25,7 @@ export class CartPage {
   protected readonly items = signal<CartItem[]>([]);
   protected readonly loading = signal(true);
   protected readonly updated = signal(false);
+  protected readonly checkoutClosed = (inject(Location).getState() as { checkoutClosed?: boolean } | null)?.checkoutClosed === true;
   protected readonly error = signal('');
   protected readonly action = signal<number | null>(null);
   protected readonly checkout = signal<CartCheckout | null>(null);

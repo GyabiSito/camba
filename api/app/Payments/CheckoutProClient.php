@@ -280,6 +280,8 @@ class CheckoutProClient implements MPHttpClient
         return [
             'id' => $id, 'reference' => $reference, 'order_reference' => $parts[1], 'attempt_id' => (int) $parts[2],
             'amount_cents' => $total, 'state' => $state, 'detail' => $detail,
+            'unpaid_checkout' => $state === 'created' && $detail === 'created' && $payments === []
+                && ($paid === 0 || ! array_key_exists('total_paid_amount', $payload)),
             'expires_at' => $created->add(new DateInterval($duration)), 'updated_at' => $updated->format('Y-m-d\TH:i:s.v\Z'),
             'url' => self::isCheckoutUrl($url) ? $url : null, 'payments' => array_values($evidence),
         ];

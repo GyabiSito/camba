@@ -14,7 +14,7 @@
     <div class="shop-columns">
       <div class="stack">
         <section class="shop-panel payment-panel" aria-labelledby="payment-title">
-          @let checkingReturn = returnMentionsPayment && current.status === 'pending_payment' && !rejectionConfirmed();
+          @let checkingReturn = returned() && current.status === 'pending_payment' && !rejectionConfirmed();
           <div class="payment-heading">
             <h2 id="payment-title">
               @if (current.status === 'paid') { Pedido confirmado }
@@ -105,7 +105,7 @@
                   }}
                 </button>
               }
-              @if (current.reservation_expires_at || uncertain()) {
+              @if (!returned() && (current.reservation_expires_at || uncertain())) {
                 <button
                   type="button"
                   class="button button--quiet"
@@ -114,10 +114,10 @@
                 >
                   {{ busy() ? 'Consultando…' : 'Consultar estado del pago' }}
                 </button>
-              } @else {
+              } @else if (!returned()) {
                 <a routerLink="/carrito" class="button button--quiet">Volver al carrito</a>
               }
-              @if (current.checkout_cancelable && !checkingReturn) {
+              @if (current.checkout_cancelable && !returned()) {
                 <button type="button" class="button button--quiet"
                   [disabled]="busy() || paying() || cancelling()"
                   [attr.aria-expanded]="confirmCancellation()"
@@ -127,7 +127,7 @@
                 </button>
               }
             </div>
-            @if (current.checkout_cancelable && !checkingReturn && confirmCancellation()) {
+            @if (current.checkout_cancelable && !returned() && confirmCancellation()) {
               <p class="muted">La reserva se libera si Mercado Pago confirma la cancelación. Los productos quedan en tu carrito.</p>
               <div id="payment-cancel-options" class="actions" [attr.aria-busy]="cancelling()">
                 <button type="button" class="button button--quiet" [disabled]="cancelling() || busy() || paying()"
