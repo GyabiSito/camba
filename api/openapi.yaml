@@ -518,6 +518,15 @@ paths:
       - { name: reference, in: path, required: true, schema: { type: string, format: uuid } }
     post:
       operationId: requestOwnPaymentRefresh
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                left_checkout:
+                  type: boolean
+                  description: Allows closing the provider order when Mercado Pago confirms a created checkout with no payment activity.
       responses:
         '202': { description: A server-side lookup is scheduled or already pending. A known Orders payment may be confirmed before this response. }
         '400': { description: First-party session required }
