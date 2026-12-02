@@ -82,9 +82,16 @@ class StartPayment
                 'provider_create_key' => $useOrders ? (string) Str::uuid() : null,
             ]);
             if ($useOrders) {
+                $lines = $order->items()
+                    ->leftJoin('products', 'products.id', '=', 'order_items.product_id')
+                    ->leftJoin('categories', 'categories.id', '=', 'products.category_id')
+                    ->get([
+                        'order_items.sku', 'order_items.name', 'order_items.quantity', 'order_items.unit_price_cents',
+                        'products.description', 'categories.slug as category_slug',
+                    ])->toArray();
                 $attempt->forceFill(['provider_create_payload' => $this->client->orderPayload(
-                    $order->reference, $attempt->id, $order->items()->get(['name', 'quantity', 'unit_price_cents'])->toArray(),
-                    $order->shipping_cents, $order->total_cents,
+                    $order->reference, $attempt->id, $lines, $order->shipping_cents, $order->total_cents,
+                    $order->contact ?? [], $order->buyer?->created_at,
                 )])->save();
             }
             $order->payment_reconcile_at = now()->addMinute();

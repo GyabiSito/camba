@@ -12,7 +12,7 @@ Camba keeps Komorebi's hosted redirect and confirms a purchase only after a prov
 | `CAMBA_MP_CHECKOUT_ORDERS` | Boolean; opt-in for new managed checkouts. Turning it off does not stop reconciliation of existing Orders. |
 | `APP_URL` | Public HTTPS storefront origin, without a path or query. Used for browser return and webhook URLs. |
 
-Never expose these credentials through the storefront or build arguments. Use a private runtime env file. The adapter sends only line snapshots, delivery cost, expiry and the opaque order reference; it does not submit payer contact information. It does not retry preference creation automatically. A network timeout is not evidence that the provider did not create the preference.
+Never expose these credentials through the storefront or build arguments. Use a private runtime env file. New Orders send the `CAMBA` statement descriptor, contact email and name from the order, the buyer's registration date when available, and product SKU, category slug and description when present. This data is included in the encrypted request snapshot. Preference creation does not retry automatically. A network timeout is not evidence that the provider did not create the preference.
 
 ## Local Docker
 

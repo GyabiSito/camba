@@ -98,6 +98,8 @@ class PaymentLifecycleTest extends TestCase
         $this->assertNull($second->fresh()->reservation_expires_at);
         $this->assertDatabaseCount('payment_attempts', 1);
         Http::assertSentCount(1);
+        Http::assertSent(fn (Request $request) => $request['items'][0]['category_id'] === 'test'
+            && ! array_key_exists('description', $request['items'][0]));
     }
 
     public function test_changed_product_price_or_stock_stops_payment_without_reserving(): void
@@ -119,7 +121,10 @@ class PaymentLifecycleTest extends TestCase
     public function test_orders_checkout_reuses_the_wire_key_and_payload_after_timeout(): void
     {
         config(['mercadopago.checkout_orders' => true, 'checkout.pickup_address' => 'QA pickup point']);
+        $this->actingAs(User::factory()->create(['role' => 'buyer', 'created_at' => '2026-01-15 10:30:00']), 'web');
         $order = $this->submitLoggedCheckout('orders-timeout', keepCart: true);
+        $product = Product::findOrFail($order->items()->firstOrFail()->product_id);
+        $product->update(['description' => 'Remera de algodón.']);
         $sent = [];
         Http::fake(['https://api.mercadopago.com/v1/orders' => function (Request $request) use (&$sent) {
             $sent[] = [$request->header('X-Idempotency-Key'), $request->data()];
@@ -130,6 +135,7 @@ class PaymentLifecycleTest extends TestCase
             return Http::response($this->providerOrder($request['external_reference']), 201);
         }]);
         $this->start($order, (string) Str::uuid())->assertConflict()->assertJsonPath('data.status', 'uncertain');
+        $product->update(['description' => 'Descripción modificada después del primer intento.']);
         $this->start($order, (string) Str::uuid())->assertCreated()->assertJsonPath('data.checkout_url', self::ORDERS_URL);
         $this->start($order, (string) Str::uuid())->assertOk()->assertJsonPath('data.checkout_url', self::ORDERS_URL);
         $attempt = PaymentAttempt::where('order_id', $order->id)->sole();
@@ -142,7 +148,20 @@ class PaymentLifecycleTest extends TestCase
         $this->assertSame('automatic', $sent[0][1]['capture_mode']);
         $this->assertSame('manual', $sent[0][1]['processing_mode']);
         $this->assertSame('PT10M', $sent[0][1]['expiration_time']);
+        $this->assertSame('CAMBA', $sent[0][1]['config']['statement_descriptor']);
         $this->assertSame(1, $sent[0][1]['config']['payment_method']['max_installments']);
+        $this->assertSame([
+            'email' => 'buyer-log@example.test', 'first_name' => 'QA', 'last_name' => 'checkout',
+        ], $sent[0][1]['payer']);
+        $this->assertSame(
+            $order->buyer->created_at->format('Y-m-d\TH:i:s.vP'),
+            $sent[0][1]['additional_info']['payer.registration_date'],
+        );
+        $this->assertSame([[
+            'title' => 'Payment log fixture', 'unit_price' => '12.00', 'quantity' => 2,
+            'external_code' => 'LOG-orders-timeout', 'category_id' => 'test', 'description' => 'Remera de algodón.',
+        ]], $sent[0][1]['items']);
+        $this->assertStringNotContainsString('buyer-log@example.test', $attempt->getRawOriginal('provider_create_payload'));
         $this->assertSame(3, $this->stock($order));
         $this->postJson("/api/v1/cart/checkout/$order->reference/resume")->assertOk()
             ->assertJsonPath('data.checkout_url', self::ORDERS_URL);
