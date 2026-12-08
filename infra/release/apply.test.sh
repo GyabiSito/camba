@@ -9,7 +9,8 @@ touch "$work/runtime.env" "$work/compose.yml"
 export CAMBA_RELEASE_DIR="$work/state" CAMBA_RUNTIME_ENV_FILE="$work/runtime.env" CAMBA_COMPOSE_FILE="$work/compose.yml"
 export CAMBA_COMPOSE_PROJECT=camba-prod
 export DOCKER_LOG="$work/docker.log" PATH="$work/bin:$PATH"
-unset FAIL_NEXT_UP HOLD_STORE_UP
+export EXPECTED_PRIVATE_API_COMPOSE="$src/compose.private-ssr-api.yml"
+unset FAIL_NEXT_UP HOLD_STORE_UP FAIL_PRIVATE_API
 unset CAMBA_EDGE_COMPOSE_FILE CAMBA_EDGE_ALIAS_PREFIX
 
 cat >"$work/bin/docker" <<'FAKE'
@@ -33,7 +34,21 @@ if [[ -n ${CAMBA_EDGE_COMPOSE_FILE:-} ]]; then
   test "${files[1]}" = "$CAMBA_EDGE_COMPOSE_FILE"
   test "$CAMBA_EDGE_ALIAS_PREFIX" = camba-prod-edge
 fi
-printf '%s | %s\n' "$*" "$(grep '^CAMBA_.*_IMAGE=' "$version_file" | tr '\n' ' ')" >> "$DOCKER_LOG"
+profile=legacy
+file_count=1
+if [[ -n ${CAMBA_EDGE_COMPOSE_FILE:-} ]]; then
+  ((file_count+=1))
+fi
+if grep -qxF 'CAMBA_PRIVATE_SSR_API=1' "$version_file"; then
+  test "${files[$file_count]}" = "$EXPECTED_PRIVATE_API_COMPOSE"
+  ((file_count+=1))
+  profile=private
+fi
+test "${#files[@]}" -eq "$file_count"
+printf '%s | %s | %s\n' "$*" "$(grep '^CAMBA_.*_IMAGE=' "$version_file" | tr '\n' ' ')" "$profile" >> "$DOCKER_LOG"
+if [[ $1 = exec && ${FAIL_PRIVATE_API:-} == true ]]; then
+  exit 1
+fi
 if [[ $1 = up && -n ${FAIL_NEXT_UP:-} && ! -e $FAIL_NEXT_UP ]]; then
   touch "$FAIL_NEXT_UP"
   exit 1
@@ -138,4 +153,29 @@ apply 15 "api=$api2" "store=$store2" "admin=$admin"
 test "$feed_count" -eq "$(wc -l < "$DOCKER_LOG")"
 cmp "$CAMBA_RELEASE_DIR/previous.env" "$work/previous-copy.env"
 test "$(grep -c '_SEQUENCE=16$' "$CAMBA_RELEASE_DIR/current.env")" -eq 3
-printf 'selective release, concurrent lock, stale skip, rollback, and input validation passed\n'
+# Upgrade the installed network configuration while reusing all three active digests.
+mkdir "$work/config-state"
+grep -v '^CAMBA_PRIVATE_SSR_API=' "$CAMBA_RELEASE_DIR/current.env" > "$work/config-state/current.env"
+cp "$work/config-state/current.env" "$work/legacy-manifest.env"
+(
+  export CAMBA_RELEASE_DIR="$work/config-state" DOCKER_LOG="$work/config-docker.log"
+  if FAIL_PRIVATE_API=true apply 17 "api=$api" "store=$store3" "admin=$admin2"; then exit 1; fi
+  grep -q '^up .* api store | .* | private$' "$DOCKER_LOG"
+  grep -q '^exec -T store node ' "$DOCKER_LOG"
+  grep '^up ' "$DOCKER_LOG" | tail -n 1 | grep -q '^up .* api store | .* | legacy$'
+  cmp "$work/legacy-manifest.env" "$CAMBA_RELEASE_DIR/current.env"
+
+  > "$DOCKER_LOG"
+  apply 17 "api=$api" "store=$store3" "admin=$admin2"
+  test "$(grep -c '^up ' "$DOCKER_LOG")" -eq 1
+  grep -q '^up .* api store | .* | private$' "$DOCKER_LOG"
+  ! grep -qE '^(pull |--profile release)' "$DOCKER_LOG"
+  grep -qx 'CAMBA_PRIVATE_SSR_API=1' "$CAMBA_RELEASE_DIR/current.env"
+  cmp "$work/legacy-manifest.env" "$CAMBA_RELEASE_DIR/previous.env"
+
+  > "$DOCKER_LOG"
+  apply 18 "api=$api" "store=$store3" "admin=$admin2"
+  test ! -s "$DOCKER_LOG"
+  grep -qx 'CAMBA_PRIVATE_SSR_API=1' "$CAMBA_RELEASE_DIR/current.env"
+)
+printf 'selective release, concurrent lock, stale skip, rollback, private SSR network, and input validation passed\n'
