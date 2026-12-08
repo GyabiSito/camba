@@ -1,0 +1,9 @@
+services:
+  api:
+    networks:
+      backend:
+        aliases:
+          - "${CAMBA_COMPOSE_PROJECT:?Set the approved production Compose project}-internal-api"
+  store:
+    environment:
+      CAMBA_SSR_API_ORIGIN: http://${CAMBA_COMPOSE_PROJECT:?Set the approved production Compose project}-internal-api:8080
