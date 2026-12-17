@@ -109,6 +109,10 @@ export class StoreHome {
       title: this.visuals.preview ? 'Vista previa de portada' : this.document().hero.title,
       description: 'Ropa y accesorios para armar tu estilo. Explorá el catálogo de Camba.',
       canonical: '/',
+      social: {
+        title: 'Camba | Vestite distinto.',
+        description: 'Descubrí ropa, accesorios y perfumes para combinar a tu manera. Comprá online en Camba.',
+      },
       noindex: this.visuals.preview || this.result().kind !== 'ready',
     }));
     const root = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
