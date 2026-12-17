@@ -10,5 +10,5 @@ export const business = {
   ],
   privacyContact: 'María Valeria Hernández',
   url: 'https://www.camba.com.uy',
-  instagram: 'https://www.instagram.com/cambalache_colonybengoa/',
+  instagram: 'https://www.instagram.com/camba.com.uy/',
 } as const;
