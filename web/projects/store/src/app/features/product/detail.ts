@@ -122,6 +122,7 @@ export class StoreProduct {
             product.description?.trim().replace(/\s+/g, ' ').slice(0, 155) ||
             `Consultá el precio, las fotos y la disponibilidad de ${product.name} en Camba.`,
           canonical: `/producto/${product.slug}`,
+          social: { image: product.images[0] },
         };
       }
       return this.result().kind === 'missing'

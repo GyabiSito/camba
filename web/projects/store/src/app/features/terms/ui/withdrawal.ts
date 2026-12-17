@@ -4,6 +4,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ApiClient, apiMessage, formatDate } from '@camba/shared';
 import { firstValueFrom } from 'rxjs';
+import { useStoreMeta } from '../../../core/seo/store-meta';
 import { HelpArticle } from '../../../shared/ui/help-article/help-article';
 import type { PurchaseTerms } from '../data-access/purchase-terms';
 
@@ -29,6 +30,15 @@ export class WithdrawalPage {
     order_reference: ['', [Validators.required, Validators.pattern(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i)]],
     email: ['', [Validators.required, Validators.email, Validators.maxLength(254)]],
   });
+
+  constructor() {
+    useStoreMeta(() => ({
+      title: 'Botón de arrepentimiento',
+      documentTitle: 'Botón de arrepentimiento · Camba',
+      description: 'Solicitá dejar sin efecto una compra en línea. No precisás iniciar sesión ni indicar un motivo.',
+      canonical: '/arrepentimiento',
+    }));
+  }
 
   protected print(): void {
     this.document.defaultView?.print();
