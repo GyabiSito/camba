@@ -99,7 +99,7 @@ class CheckoutProClientTest extends TestCase
     public static function preferencePolicies(): array
     {
         return [
-            'one installment' => [['payment_methods' => ['installments' => 1, 'default_installments' => 1]]],
+            'up to twelve installments' => [['payment_methods' => ['installments' => 12]]],
             'explicit window' => [[
                 'expires' => true,
                 'expiration_date_from' => '2026-11-26T17:47:00.000+00:00',
@@ -178,6 +178,26 @@ class CheckoutProClientTest extends TestCase
         Http::assertSentCount(2);
         Http::assertSent(fn (Outgoing $request) => str_contains($request->url(), 'external_reference=a-ref')
             && str_contains($request->url(), 'offset=50'));
+    }
+
+    public function test_operation_lookup_rejects_ambiguous_results_and_a_payment_from_another_attempt(): void
+    {
+        $reference = '12345678-abcd-4321-abcd-123456789abc';
+        Http::fake([
+            'https://api.mercadopago.com/v1/payments/search*' => Http::sequence()
+                ->push(['paging' => ['total' => 2], 'results' => [['id' => 159], ['id' => 160]]])
+                ->push(['paging' => ['total' => 1], 'results' => [['id' => 159]]]),
+            'https://api.mercadopago.com/v1/payments/159' => Http::response([
+                'id' => 159, 'external_reference' => $reference.'_attempt_2', 'collector_id' => 234,
+                'currency_id' => 'UYU', 'status' => 'approved', 'live_mode' => false,
+                'transaction_amount' => '17.80', 'date_last_updated' => '2026-05-01T14:04:11.012-03:00',
+            ]),
+        ]);
+        $client = app(CheckoutProClient::class);
+        $this->assertNull($client->findOperationNumber($reference, 3, 1780));
+        Http::assertSentCount(1);
+        $this->assertNull($client->findOperationNumber($reference, 3, 1780));
+        Http::assertSentCount(3);
     }
 
     public function test_throttled_provider_errors_are_not_mistaken_for_an_empty_search(): void

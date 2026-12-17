@@ -19,6 +19,7 @@ class OrderPaymentController
     {
         [$attempt, $status] = $start->execute(
             $request->user('web')?->id, $request->session()->getId(), $reference, $request->validated('idempotency_key'),
+            $request->validated('payer_document'),
         );
 
         return response()->json(['data' => [
@@ -28,11 +29,12 @@ class OrderPaymentController
         ]], $status)->header('Cache-Control', 'private, no-store');
     }
 
-    public function refresh(OrderSessionRequest $request, string $reference, RequestPaymentRefresh $refresh): Response
+    public function refresh(OrderSessionRequest $request, string $reference, RequestPaymentRefresh $refresh, ReconcilePayments $reconcile): Response
     {
         $order = Order::query()->owned($request->user('web')?->id, $request->session()->getId())
             ->where('reference', $reference)->firstOrFail();
         $refresh->execute($order);
+        $reconcile->confirmOnBuyerRefresh($order, closeUnpaid: $request->input('left_checkout') === true);
 
         return response('', 202)->header('Cache-Control', 'private, no-store');
     }

@@ -25,7 +25,7 @@ export class HomeEditorial {
   readonly shop = input.required<HomeData>();
   readonly document = input.required<HomeDocument>();
   readonly block = input.required<'look' | 'story'>();
-  protected readonly image = (image: HomeDocument['look']['image']) => homeImage(image, this.shop().publication?.assets ?? {}, this.editorial, this.visuals.assetOrigin);
+  protected readonly image = (image: HomeDocument['look']['image']) => homeImage(image, this.shop().publication?.assets ?? {}, this.visuals.assetOrigin);
   protected readonly srcset = homeSrcset;
   protected readonly crop = homeCrop;
   protected readonly href = (link: HomeLink | null) => homeHref(link, homeCatalog(this.shop()), this.document(),
@@ -79,7 +79,10 @@ export class StoreHome {
     const shop = this.home();
     return shop ? homeCategoryCards(shop, this.document()) : [];
   });
-  protected readonly image = (image: HomeDocument['look']['image']) => homeImage(image, this.home()?.publication?.assets ?? {}, this.editorial, this.visuals.assetOrigin);
+  protected readonly image = (image: HomeDocument['look']['image']) => {
+    const shop = this.home();
+    return shop || this.editorial ? homeImage(image, shop?.publication?.assets ?? {}, this.visuals.assetOrigin) : undefined;
+  };
   protected readonly srcset = homeSrcset;
   protected readonly crop = homeCrop;
   protected readonly href = (link: HomeLink | null) => homeHref(link, this.home() ? homeCatalog(this.home()!) : undefined, this.document(),

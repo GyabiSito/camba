@@ -39,26 +39,38 @@ const openPayment = (page: Page) => page.getByRole('button', { name: 'Pagar con 
 test('a connection failure can retry opening the same order with the same key', async ({ page }) => {
   await checkout(page, 'retry', 503);
   let orders = 0;
-  const attempts: { path: string; key: string }[] = [];
+  const attempts: { path: string; key: string; body: unknown }[] = [];
   page.on('request', request => {
     if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/orders') orders++;
   });
   await page.route('**/api/v1/orders/*/payments', route => {
-    attempts.push({ path: new URL(route.request().url()).pathname, key: route.request().headers()['idempotency-key'] });
+    attempts.push({ path: new URL(route.request().url()).pathname, key: route.request().headers()['idempotency-key'], body: route.request().postDataJSON() });
     return attempts.length === 1
       ? route.fulfill({ status: 503, json: { message: 'No disponible' } })
       : route.fulfill({ status: 201, json: { data: { status: 'ready', checkout_url: sandbox } } });
+  });
+  await page.route(/\/api\/v1\/orders\/[^/?]+$/, async route => {
+    const response = await route.fetch();
+    const { data } = await response.json();
+    await route.fulfill({ response, json: { data: { ...data, checkout_accepts_identification: true } } });
   });
   await page.route(sandbox, route => route.fulfill({ status: 200, body: 'Checkout Pro fixture' }));
 
   await confirmOrder(page);
   await expect(page).toHaveURL(/\/pedidos\//);
   expect(attempts).toHaveLength(0);
+  const document = page.getByLabel(/Cédula uruguaya del pagador/);
+  await document.fill('1.234.X67-8');
+  await openPayment(page);
+  await expect(page.getByRole('alert')).toContainText('Ingresá una cédula uruguaya de 7 u 8 dígitos');
+  expect(attempts).toHaveLength(0);
+  await document.fill('1.234.567-8');
   await openPayment(page);
   await expect(page.getByRole('alert')).toContainText('Podés volver a solicitar el enlace');
   await page.getByRole('button', { name: 'Reintentar apertura del pago' }).click();
   await expect(page).toHaveURL(sandbox);
   expect(orders).toBe(1);
+  expect(attempts[0].body).toEqual({ payer_document: '12345678' });
   expect(attempts).toEqual([attempts[0], attempts[0]]);
 });
 
@@ -135,6 +147,7 @@ test('Checkout Pro opens on explicit payment and the order waits for verified ev
           fulfilment_status: state === 'approved' ? 'preparing' : data.fulfilment_status,
           payment_state: state === 'approved' ? null : state,
           reservation_expires_at: starts ? data.reservation_expires_at : null,
+          checkout_cancelable: starts > 0 && state !== 'approved',
         },
       },
     });
@@ -156,7 +169,9 @@ test('Checkout Pro opens on explicit payment and the order waits for verified ev
   await page.getByRole('link', { name: 'Volver a Camba' }).click();
   await expect(page).toHaveURL(origin + '/pedidos/' + reference);
   await expect(page.getByRole('heading', { name: 'Estamos confirmando el pago' })).toBeVisible();
+  await expect(page.getByText(/Si ya pagaste, esperá la confirmación/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Pagar con Mercado Pago' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Cancelar pago', exact: true })).toHaveCount(0);
   await expect(page.getByText('Pago confirmado', { exact: true })).toHaveCount(0);
   await expect.poll(() => refreshes).toBe(1);
 
@@ -185,51 +200,54 @@ test('Checkout Pro opens on explicit payment and the order waits for verified ev
   await expect(page.getByText(/Pedido confirmado|Tu pago fue aprobado/)).toHaveCount(0);
 });
 
-test('leaving Mercado Pago permits cancellation and returns to the cart only when verified', async ({ page }) => {
-  await checkout(page, 'abandoned');
-  const origin = new URL(page.url()).origin;
-  let started = '';
-  let cancellationRequests = 0;
-  await page.route('**/api/v1/orders/*/payments', async (route) => {
-    started = new URL(route.request().url()).pathname.split('/').at(-2)!;
-    await route.fulfill({ status: 201, json: { data: { status: 'ready', checkout_url: sandbox } } });
-  });
-  await page.route(/\/api\/v1\/orders\/[^/?]+$/, async route => {
-    const response = await route.fetch();
-    const { data } = await response.json();
-    const closed = cancellationRequests === 2;
-    await route.fulfill({ response, json: { data: {
-      ...data,
-      status: closed ? 'payment_expired' : 'pending_payment',
-      checkout_cancelable: !!started && !closed,
-      checkout_restartable: closed ? true : undefined,
-    } } });
-  });
-  await page.route('**/api/v1/orders/*/payments/cancel', route => {
-    cancellationRequests++;
-    const verified = cancellationRequests === 2;
-    return route.fulfill({ status: verified ? 200 : 202, json: { data: {
-      status: verified ? 'payment_expired' : 'pending_payment',
-    } } });
-  });
-  await page.route(sandbox, route => route.fulfill({
-    contentType: 'text/html',
-    body: `<a href="${origin}/pedidos/${started}?retorno=mercadopago">Volver sin pagar</a>`,
-  }));
+for (const back of [false, true]) {
+  test(`leaving Mercado Pago ${back ? 'with browser Back' : 'with the return link'} closes the checkout automatically`, async ({ page }) => {
+    await checkout(page, 'abandoned');
+    const origin = new URL(page.url()).origin;
+    let started = '';
+    let closed = false;
+    let finishVerification: () => void;
+    const verification = new Promise<void>(resolve => { finishVerification = resolve; });
+    await page.route('**/api/v1/orders/*/payments', async (route) => {
+      started = new URL(route.request().url()).pathname.split('/').at(-2)!;
+      await route.fulfill({ status: 201, json: { data: { status: 'ready', checkout_url: sandbox } } });
+    });
+    await page.route(/\/api\/v1\/orders\/[^/?]+$/, async route => {
+      const response = await route.fetch();
+      const { data } = await response.json();
+      await route.fulfill({ response, json: { data: {
+        ...data,
+        status: closed ? 'payment_expired' : 'pending_payment',
+        reservation_expires_at: started ? new Date(Date.now() + 600_000).toISOString() : null,
+        checkout_cancelable: !!started && !closed,
+        checkout_restartable: closed ? true : undefined,
+      } } });
+    });
+    await page.route('**/api/v1/orders/*/payments/refresh', async route => {
+      expect(route.request().postDataJSON()).toEqual({ left_checkout: true });
+      await verification;
+      closed = true;
+      await route.fulfill({ status: 202 });
+    });
+    await page.route(sandbox, route => route.fulfill({
+      contentType: 'text/html',
+      body: `<a href="${origin}/pedidos/${started}?retorno=mercadopago">Volver sin pagar</a>`,
+    }));
 
-  await confirmOrder(page);
-  await openPayment(page);
-  await page.getByRole('link', { name: 'Volver sin pagar' }).click();
-  await expect(page).toHaveURL(origin + '/pedidos/' + started);
-  await expect(page.getByRole('button', { name: /Pagar con Mercado Pago|Volver a Mercado Pago/ })).toHaveCount(0);
-  const cancel = async () => {
-    await page.getByRole('button', { name: 'Cancelar pago', exact: true }).click();
-    await page.getByRole('button', { name: 'Cancelar y volver al carrito', exact: true }).click();
-  };
-  await cancel();
-  await expect(page.getByText(/Todavía no pudimos confirmar la cancelación/)).toBeVisible();
-  await expect(page).toHaveURL(origin + '/pedidos/' + started);
-  await cancel();
-  await expect(page).toHaveURL(/\/carrito$/);
-  await expect(page.getByRole('link', { name: 'Remera lisa', exact: true })).toBeVisible();
-});
+    await confirmOrder(page);
+    await openPayment(page);
+    await expect(page).toHaveURL(sandbox);
+    if (back) {
+      await page.goBack();
+    } else {
+      await page.getByRole('link', { name: 'Volver sin pagar' }).click();
+    }
+    await expect(page).toHaveURL(origin + '/pedidos/' + started);
+    await expect(page.getByRole('heading', { name: 'Estamos confirmando el pago' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /Pagar con Mercado Pago|Volver a Mercado Pago|Consultar estado del pago|Cancelar pago/ })).toHaveCount(0);
+    finishVerification!();
+    await expect(page).toHaveURL(/\/carrito$/);
+    await expect(page.getByRole('link', { name: 'Remera lisa', exact: true })).toBeVisible();
+    await expect(page.getByText('El pago no se completó. Tus productos siguen en el carrito.')).toBeVisible();
+  });
+}

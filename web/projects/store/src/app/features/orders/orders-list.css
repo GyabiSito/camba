@@ -1,8 +1,19 @@
+.order-cards {
+  display: grid;
+  gap: 0.85rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
 .order-row {
   display: grid;
   gap: 1rem;
-  padding: 1.2rem 0.25rem;
   min-width: 0;
+  padding: clamp(1rem, 2.5vw, 1.5rem);
+  background: var(--members-surface);
+  border: 1px solid var(--members-line);
+  border-radius: 0.75rem;
 }
 
 .order-main {
@@ -37,12 +48,32 @@
 .order-details {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 0.65rem 1rem;
+  align-items: end;
+  justify-content: space-between;
+  gap: 0.85rem 1.5rem;
+  border-block-start: 1px solid var(--members-line);
+  padding-block-start: 0.9rem;
+}
+
+.order-statuses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 1.5rem;
+  margin: 0;
+}
+
+.order-statuses > div {
+  display: grid;
+  align-content: start;
+  gap: 0.28rem;
+  min-width: 0;
+}
+
+.order-statuses dd {
+  margin: 0;
 }
 
 .order-details a {
-  margin-inline-start: auto;
   font-weight: 650;
 }
 
@@ -52,20 +83,20 @@
   color: var(--members-ink);
 }
 
-@media (max-width: 44rem) {
-  .order-main {
-    flex-wrap: wrap;
-  }
+.order-row .state-chip[data-status='shipped'] {
+  border-color: #b8c4d6;
+  background: #eef2f8;
+  color: #2b486a;
+}
 
+@media (max-width: 36rem) {
   .order-details a {
-    margin-inline-start: 0;
+    width: 100%;
+    justify-content: center;
   }
 }
 
 @media (max-width: 24rem) {
-  .order-total {
-    display: flex;
-    align-items: baseline;
-    gap: 0.6rem;
-  }
+  .order-main { flex-wrap: wrap; }
+  .order-total { justify-items: start; }
 }

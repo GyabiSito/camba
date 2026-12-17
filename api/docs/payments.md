@@ -12,7 +12,7 @@ Camba keeps Komorebi's hosted redirect and confirms a purchase only after a prov
 | `CAMBA_MP_CHECKOUT_ORDERS` | Boolean; opt-in for new managed checkouts. Turning it off does not stop reconciliation of existing Orders. |
 | `APP_URL` | Public HTTPS storefront origin, without a path or query. Used for browser return and webhook URLs. |
 
-Never expose these credentials through the storefront or build arguments. Use a private runtime env file. The adapter sends only line snapshots, delivery cost, expiry and the opaque order reference; it does not submit payer contact information. It does not retry preference creation automatically. A network timeout is not evidence that the provider did not create the preference.
+Never expose these credentials through the storefront or build arguments. Use a private runtime env file. New Orders send the `CAMBA` statement descriptor, contact email and name from the order, the buyer's registration date when available, and product SKU, category slug and description when present. This data is included in the encrypted request snapshot. Preference creation does not retry automatically. A network timeout is not evidence that the provider did not create the preference.
 
 ## Local Docker
 
@@ -27,11 +27,15 @@ For a real sandbox run, set the test credentials, seller ID and webhook secret i
 
 ## Buyer journey
 
-Orders uses `type: online`, `processing_mode: manual`, `capture_mode: automatic` (binary), and `config.payment_method.max_installments: 1`. The total is a decimal string in UYU, checked against the snapshot items and delivery. The reservation starts at ten minutes and is aligned to the provider's creation time and accepted duration before redirecting. The checkout is private and is not listed in purchases or announced before verified accreditation. Approval moves the purchase to preparation and removes its quantities from the cart.
+Orders uses `type: online`, `processing_mode: manual`, `capture_mode: automatic` (binary), and `config.payment_method.max_installments: 12`. New Preferences use `payment_methods.installments: 12`. Mercado Pago determines which installment options are available for the purchase. The total is a decimal string in UYU, checked against the snapshot items and delivery. The reservation starts at ten minutes and is aligned to the provider's creation time and accepted duration before redirecting. The checkout is private and is not listed in purchases or announced before verified accreditation. Approval moves the purchase to preparation and removes its quantities from the cart.
 
 One order has many `order_items` and one `order_payments` aggregate. Each attempt points to that aggregate. `payment_attempts.provider_order_id` stores the provider Orders ID; `payments.provider_payment_id` stores its transaction ID (or a numeric legacy payment ID). The encrypted create payload and the unique provider idempotency key are persisted before the HTTP call. A timeout replays that exact body/key on a buyer retry; unattended reconciliation searches by exact reference if an ID was never returned.
 
+The buyer can optionally submit a Uruguayan identity card number when opening a new Orders checkout. It reaches Mercado Pago as `payer.identification` with type `CI` and stays in the encrypted create payload for retries.
+
 Verified rejection, cancellation, or expiry closes the attempt and releases stock once without discarding the cart. A known Orders ID still reported open by the provider is not released merely because the local timer passed. An explicit cancellation is confirmed with a fresh GET before stock changes. For legacy Preferences, wait for the deadline and the existing complete evidence check. An ambiguous response (timeout, error page or tab closure) is not a rejection. A late approval may reacquire stock; if none is available, the order goes to payment review.
+
+When the buyer returns from the hosted checkout without a payment result, the Store asks the API to close it. Automatic cancellation requires a fresh Orders response in `created` with no payment activity. The Store returns to the cart only after reconciliation confirms the attempt is closed and stock has been released.
 
 `GET /api/v1/store-info` publishes only the `checkout_pro_available` configuration boolean. A missing token, collector, signing secret, or public HTTPS origin makes it false. This does not probe Mercado Pago. The same configuration check guards new payment attempts so correcting missing configuration can resume the same order without an uncertain provider attempt. If the capability lookup itself fails, the Store lets the payment endpoint decide instead of treating the failure as a disabled configuration.
 

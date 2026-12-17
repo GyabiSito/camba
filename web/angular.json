@@ -159,7 +159,7 @@
                 "input": "projects/store/public"
               },
               {
-                "glob": "atelier-cierre-tela{,-small}.webp",
+                "glob": "atelier-*.webp",
                 "input": "projects/store/demo-assets",
                 "output": "/demo-home"
               }

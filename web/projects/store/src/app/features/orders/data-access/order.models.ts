@@ -19,6 +19,7 @@ export interface Order {
   payment_rejection?: string;
   checkout_restartable?: boolean;
   checkout_cancelable?: boolean;
+  checkout_accepts_identification?: boolean;
   items?: Line[]; pickup_address?: string | null;
   address?: (Omit<Address, 'id' | 'phone' | keyof AddressGeography> & Partial<Pick<Address, keyof AddressGeography>>) | null;
   tracking?: string | null;

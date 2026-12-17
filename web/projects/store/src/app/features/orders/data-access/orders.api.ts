@@ -13,7 +13,10 @@ export class OrdersApi {
 
   list(page: number) { return this.client.get<Page<Order>>(this.base, { page }); }
   get(reference: string) { return this.client.get<Data<Order>>(this.base + '/' + encodeURIComponent(reference)); }
-  refreshPayment(reference: string) { return this.client.post<void>(this.base + '/' + encodeURIComponent(reference) + '/payments/refresh'); }
+  refreshPayment(reference: string, leftCheckout = false) {
+    return this.client.post<void>(this.base + '/' + encodeURIComponent(reference) + '/payments/refresh',
+      leftCheckout ? { left_checkout: true } : undefined);
+  }
   cancelPayment(reference: string) {
     return this.client.post<Data<{ status: string }>>(this.base + '/' + encodeURIComponent(reference) + '/payments/cancel');
   }
@@ -25,11 +28,11 @@ export class OrdersApi {
     }
   }
 
-  async redirectToPayment(reference: string, key: string, browser: Window, previousRejection = '') {
+  async redirectToPayment(reference: string, key: string, browser: Window, previousRejection = '', payerDocument?: string) {
     const { data } = await firstValueFrom(
       this.client.post<Data<{ status: string; checkout_url: string | null }>>(
         this.base + '/' + encodeURIComponent(reference) + '/payments',
-        undefined,
+        payerDocument ? { payer_document: payerDocument } : undefined,
         { 'Idempotency-Key': key },
       ),
     );

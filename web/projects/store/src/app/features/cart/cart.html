@@ -16,6 +16,9 @@
         @if (updated()) {
           <p class="notice" role="status" aria-label="Carrito actualizado">Carrito actualizado.</p>
         }
+        @if (checkoutClosed && items().length) {
+          <p class="notice" role="status">El pago no se completó. Tus productos siguen en el carrito.</p>
+        }
         @if (items().length) {
           <ul class="line-list purchase-lines" aria-label="Productos">
             @for (item of items(); track item.product_id) {

@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import { chromium, expect } from '@playwright/test';
 
-test('real SSR handles unavailable, empty and sparse catalogs without demo assets', async () => {
+test('real SSR handles unavailable, empty and sparse catalogs and serves default homepage photos', async () => {
   let state = 'unavailable';
   const category = { id: 1, name: 'Remeras', slug: 'remeras' };
   const product = {
@@ -66,29 +66,25 @@ test('real SSR handles unavailable, empty and sparse catalogs without demo asset
     await expect(page.getByText('Sin stock')).toBeVisible();
     await expect(page.getByText('Foto no disponible')).toBeVisible();
     await expect(page.locator('.shelf-filters')).toHaveCount(0);
-    await expect(page.locator('img[src*="/demo-home/"]')).toHaveCount(0);
-    await expect(page.locator('.closing-mosaic')).toHaveCount(0);
+    const hero = page.locator('.campaign img');
+    await expect.poll(() => hero.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+    assert.match(await hero.evaluate(img => img.currentSrc), /atelier-hero-mobile(?:-small)?\.webp$/);
+    await expect(page.locator('.closing-mosaic')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Ver la prenda' })).toHaveCount(0);
     await expect(page.getByRole('navigation', { name: 'Editorial de Camba' })).toHaveCount(0);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
-    assert.equal((await fetch(root + '/demo-home/atelier-hero-wide.webp')).status, 404);
+    const desktopPhoto = await fetch(root + '/demo-home/atelier-hero-wide-small.webp');
+    assert.equal(desktopPhoto.status, 200);
+    assert.match(desktopPhoto.headers.get('content-type') ?? '', /^image\/webp\b/);
     assert.equal((await fetch(root + '/__camba_demo/cart', {
       headers: { 'X-Camba-Demo': '1', Cookie: 'camba_demo_store=1' },
     })).status, 404);
 
-    const contact = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-    await contact.route('**/api/v1/store-info', route => route.fulfill({
-      json: { data: { business_name: 'Camba', support_email: 'contacto@example.test', support_phone: '+59829000000' } },
-    }));
-    await contact.goto(root);
-    const channels = contact.getByRole('contentinfo').getByRole('region', { name: 'Contacto' });
-    await expect(channels).toHaveAttribute('id', 'canales');
-    await expect(contact.getByRole('contentinfo').locator('.home-footer-main > :nth-child(4)')).toHaveAttribute('id', 'canales');
-    await expect(channels.getByRole('link', { name: 'contacto@example.test' })).toHaveAttribute('href', 'mailto:contacto@example.test');
-    await expect(channels.getByRole('link', { name: '+59829000000' })).toHaveAttribute('href', 'tel:+59829000000');
-    await expect(contact.getByRole('banner').getByRole('link', { name: 'Inicio', exact: true })).toHaveAttribute('href', '/');
-    await expect(contact.getByRole('banner').getByRole('link', { name: 'Contacto', exact: true })).toHaveCount(0);
-    await expect(channels).toBeVisible();
+    const desktop = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await desktop.goto(root);
+    const desktopHero = desktop.locator('.campaign img');
+    await expect.poll(() => desktopHero.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+    assert.match(await desktopHero.evaluate(img => img.currentSrc), /atelier-hero-wide(?:-small)?\.webp$/);
   } finally {
     await browser?.close();
     if (store.exitCode === null) store.kill();

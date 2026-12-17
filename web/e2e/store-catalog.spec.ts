@@ -10,7 +10,7 @@ test('footer links open the catalog with the selected sort', async ({ page, requ
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto('/');
   await expect(explore.getByRole('link')).toHaveText(['Ver tienda', 'Más vendidos', 'Menor precio', 'Mayor precio']);
-  await expect(footer.getByRole('link', { name: 'Camba en Instagram' })).toHaveAttribute('href', 'https://www.instagram.com/cambalache_colonybengoa/');
+  await expect(footer.getByRole('link', { name: 'Camba en Instagram' })).toHaveAttribute('href', 'https://www.instagram.com/camba.com.uy');
   await expect(footer.locator('a[href^="mailto:"]')).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 
@@ -66,6 +66,8 @@ test('renders the public catalog on the server and preserves selection across th
   expect(home.status()).toBe(200);
   const homeHtml = await home.text();
   expect(homeHtml).toContain('Vestite distinto.');
+  expect(homeHtml).toContain('/demo-home/atelier-hero-wide-small.webp');
+  expect(homeHtml).toContain('/demo-home/atelier-hero-mobile-small.webp');
   expect(homeHtml).toContain('Selección de Camba');
   expect(homeHtml).toContain('Remera lisa');
 
@@ -85,7 +87,7 @@ test('renders the public catalog on the server and preserves selection across th
     await page.setViewportSize({ width: 1586, height: 992 });
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Vestite distinto.' })).toBeVisible();
-    await expect(page.locator('.campaign img[src*="demo-home"]')).toHaveCount(0);
+    await expect.poll(() => page.locator('.campaign img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
     await page.screenshot({ path: testInfo.outputPath('store-home-1586x992.png') });
   }
 

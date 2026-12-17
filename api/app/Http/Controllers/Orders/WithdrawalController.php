@@ -83,7 +83,7 @@ class WithdrawalController
         $page = Withdrawal::query()->with(['order.buyer', 'requestedOrder.buyer'])
             ->when($filters['status'] ?? null, fn ($query, $status) => $query->where('status', $status))
             ->when($filters['reference'] ?? null, fn ($query, $reference) => $query->where('reference', $reference))
-            ->latest('id')->paginate(25)->through($this->forAdmin(...));
+            ->latest('id')->paginate(25)->through(fn (Withdrawal $case) => $this->forAdmin($case, isset($filters['reference'])));
 
         return response()->json([
             'data' => $page->items(),
@@ -124,11 +124,8 @@ class WithdrawalController
             }
             $changes = ['handled_by_admin_id' => $request->user('admin')->id];
             if ($action === 'confirm_refund') {
-                $payment = $order?->paid_provider_payment_id === null ? null : Payment::query()
-                    ->where('order_id', $order->id)->where('provider_payment_id', $order->paid_provider_payment_id)
-                    ->where('status', PaymentStatus::Refunded)
-                    ->where('amount_cents', $order->total_cents)->first();
-                abort_unless($order?->status === OrderStatus::Refunded && $payment, 409, 'Todavía no hay un reintegro total verificado para este pedido.');
+                $payment = $order?->originalMercadoPagoPayment();
+                abort_unless($this->hasVerifiedRefund($order, $payment), 409, 'Todavía no hay un reintegro total verificado para este pedido.');
                 $changes += [
                     'status' => 'refunded', 'refund_payment_id' => $payment->id,
                     'refund_provider_reference' => $payment->provider_payment_id, 'refund_confirmed_at' => now(),
@@ -144,7 +141,7 @@ class WithdrawalController
             return $case;
         }, 3);
 
-        return response()->json(['data' => $this->forAdmin($record)])->header('Cache-Control', 'no-store');
+        return response()->json(['data' => $this->forAdmin($record, true)])->header('Cache-Control', 'no-store');
     }
 
     private function ensureReady(): void
@@ -152,9 +149,11 @@ class WithdrawalController
         abort_if(app()->isLocal() && ! Schema::hasTable('withdrawals'), 503, 'El registro no está disponible en este entorno. Usá Contactanos para dejar constancia.');
     }
 
-    private function forAdmin(Withdrawal $case): array
+    private function forAdmin(Withdrawal $case, bool $includePayment): array
     {
-        $matched = $case->verifiedOrder() !== null;
+        $order = $case->verifiedOrder();
+        $matched = $order !== null;
+        $payment = $includePayment ? $order?->originalMercadoPagoPayment() : null;
         $canRequest = ! $matched && $case->status === 'reviewing' && Withdrawal::verifiedBuyer($case->requestedOrder) !== null;
 
         return [
@@ -172,7 +171,20 @@ class WithdrawalController
             'confirmation_requested_by_admin_id' => $case->confirmation_requested_by_admin_id,
             'confirmation_requested_at' => $case->confirmation_requested_at?->toISOString(),
             'confirmation_confirmed_at' => $case->confirmation_confirmed_at?->toISOString(),
+            ...($includePayment ? [
+                'mercado_pago_payment_id' => $payment?->provider_payment_id,
+                'mercado_pago_operation_number' => $payment?->operationNumber(),
+                'refund_verified' => $this->hasVerifiedRefund($order, $payment),
+            ] : []),
         ];
+    }
+
+    private function hasVerifiedRefund(?Order $order, ?Payment $payment): bool
+    {
+        return $order?->status === OrderStatus::Refunded && $order->paid_at !== null
+            && ! $order->hasPaymentEvidenceConflict()
+            && ! in_array('multiple_approved_payments', $order->payment_issues ?? [], true)
+            && $payment?->status === PaymentStatus::Refunded && $payment->amount_cents === $order->total_cents;
     }
 
     private function receipt(Withdrawal $case): array

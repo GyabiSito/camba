@@ -437,7 +437,7 @@ test('a buyer sees the API delivery rate and confirms a persisted delivery order
   await expect(totals).not.toContainText(/Vendido por|Retracto:|Mercado Pago/);
   await expect(information).toContainText(/Vendido por Camba · RUT/);
   const terms = information.getByRole('link', { name: /condiciones de compra/ });
-  await expect(terms).toHaveAttribute('href', '/terminos-y-condiciones?version=2026-11-27-v2');
+  await expect(terms).toHaveAttribute('href', '/terminos-y-condiciones?version=2026-12-02');
   await expect(terms).toHaveAttribute('target', '_blank');
   await expect(information).toContainText(/Retracto:.*10 días corridos/);
   await expect(information.getByRole('alert')).toHaveCount(0);
@@ -468,7 +468,7 @@ test('a buyer sees the API delivery rate and confirms a persisted delivery order
       department_id: 2, locality_id: expect.any(Number),
     },
     quote_token: delivery.quote_token,
-    terms_version: '2026-11-27-v2',
+    terms_version: '2026-12-02',
   });
   expect(submitted.address).not.toHaveProperty('department');
   expect(submitted.address).not.toHaveProperty('locality');
@@ -489,7 +489,7 @@ test('a buyer sees the API delivery rate and confirms a persisted delivery order
   await page.reload();
   const persisted = await reading();
   expect(persisted.status).toBe(200);
-  expect(persisted.data.terms_version).toBe('2026-11-27-v2');
+  expect(persisted.data.terms_version).toBe('2026-12-02');
   const shipment = page.getByRole('region', { name: 'Entrega a domicilio' });
   await expect(shipment).toContainText(address.recipient);
   await expect(shipment).toContainText('Calle de prueba 78 · Apartamento 2');

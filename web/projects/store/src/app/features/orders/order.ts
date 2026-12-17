@@ -12,6 +12,7 @@ import { checkoutProAvailability, paymentsEnabled } from '../../shared/payment-a
   imports: [RouterLink],
   templateUrl: './order.html',
   styleUrls: ['../../shared/shopper.css', '../../shared/members-design.css'],
+  host: { '(window:pageshow)': 'restoreFromCheckout($event)' },
 })
 export class OrderPage {
   protected readonly checkoutAvailable = checkoutProAvailability();
@@ -37,6 +38,7 @@ export class OrderPage {
   protected readonly notFound = signal(false);
   protected readonly error = signal('');
   protected readonly paymentError = signal('');
+  protected readonly payerDocument = signal('');
   protected readonly message = signal('');
   protected readonly uncertain = signal(false);
   protected readonly returned = signal(false);
@@ -62,7 +64,8 @@ export class OrderPage {
     const query = this.route.snapshot.queryParamMap;
     const location = inject(Location);
     const state = location.getState() as { mpReturn?: 'check' | 'resume' } | null;
-    const returned = !!state?.mpReturn || query.get('retorno') === 'mercadopago' || [
+    const returned = !!state?.mpReturn || query.get('retorno') === 'mercadopago' ||
+      (this.inBrowser && this.client.rejectionAtDeparture(this.reference, this.browser) !== undefined) || [
       'payment_id',
       'collection_id',
       'status',
@@ -77,14 +80,21 @@ export class OrderPage {
       'site_id',
     ].some((parameter) => query.has(parameter));
     this.returnMentionsPayment = state?.mpReturn === 'check'
-      || ['payment_id', 'collection_id'].some((key) => /^\d+$/.test(query.get(key) ?? ''))
-      || ['status', 'collection_status'].some((key) => /^(approved|authorized|pending|in_process|in_mediation|rejected|cancelled|refunded|charged_back)$/i.test(query.get(key) ?? ''));
+      || ['payment_id', 'collection_id'].some((key) => /^(\d+|PAY[A-Z0-9]+)$/.test(query.get(key) ?? ''))
+      || ['status', 'collection_status'].some((key) => /^(approved|authorized|pending|in_process|in_mediation|rejected|cancelled|refunded|charged_back|processing|processed|action_required|failed|canceled|expired)$/i.test(query.get(key) ?? ''));
     this.returned.set(returned);
     if (returned) {
       location.replaceState('/pedidos/' + encodeURIComponent(this.reference), '', {
         ...state, mpReturn: this.returnMentionsPayment ? 'check' : 'resume',
       });
     }
+    void this.initialize();
+  }
+
+  protected restoreFromCheckout(event: PageTransitionEvent) {
+    if (!event.persisted || this.client.rejectionAtDeparture(this.reference, this.browser) === undefined) return;
+    this.returned.set(true);
+    this.paying.set(false);
     void this.initialize();
   }
 
@@ -97,8 +107,8 @@ export class OrderPage {
     }
     this.loading.set(false);
     const status = this.order()?.status;
-    if (this.returnMentionsPayment && this.order()?.reservation_expires_at
-      && (status === 'pending_payment' || status === 'payment_review') && !this.destroyRef.destroyed) {
+    if (!this.inBrowser || !this.returned() || this.destroyRef.destroyed || await this.returnToCart()) return;
+    if (this.order()?.reservation_expires_at && (status === 'pending_payment' || status === 'payment_review')) {
       await this.refreshPayment();
     }
   }
@@ -134,15 +144,16 @@ export class OrderPage {
     if (this.busy() || this.paying() || this.cancelling()) return;
     this.busy.set(true);
     this.paymentError.set('');
-    this.message.set('Estamos consultando el estado del pedido.');
+    this.message.set(this.returned() ? '' : 'Estamos consultando el estado del pedido.');
     try {
       if (paymentsEnabled)
-        await firstValueFrom(this.client.refreshPayment(this.reference));
+        await firstValueFrom(this.client.refreshPayment(this.reference, this.returned() && !this.returnMentionsPayment));
       if (!(await this.load())) {
         this.message.set('');
         return;
       }
       for (let attempt = 0; attempt < 10; attempt++) {
+        if (await this.returnToCart()) return;
         if (!paymentsEnabled || !this.awaitingPayment() || this.destroyRef.destroyed) break;
         await firstValueFrom(timer(2500));
         if (this.destroyRef.destroyed) return;
@@ -151,20 +162,29 @@ export class OrderPage {
           return;
         }
       }
+      if (await this.returnToCart()) return;
       this.message.set(
         this.awaitingPayment() && this.order()?.payment_state !== 'pending'
-          ? 'Todavía no pudimos confirmar el pago. Podés volver a consultar en unos minutos.'
+          ? this.returned()
+            ? 'Mercado Pago todavía no confirmó el resultado. Podés volver a este pedido en unos minutos.'
+            : 'La confirmación puede demorar. Podés volver a consultar desde Tus compras.'
           : '',
       );
     } catch {
       await this.load();
-      this.paymentError.set(
-        'No pudimos solicitar la actualización. Podés volver a intentar más tarde.',
-      );
+      if (await this.returnToCart()) return;
+      if (this.awaitingPayment()) {
+        this.paymentError.set('Todavía no pudimos verificar el pago. Podés volver a este pedido en unos minutos.');
+      }
       this.message.set('');
     } finally {
       this.busy.set(false);
     }
+  }
+
+  private async returnToCart() {
+    if (this.destroyRef.destroyed || !this.returned() || !this.order()?.checkout_restartable) return false;
+    return this.router.navigate(['/carrito'], { replaceUrl: true, state: { checkoutClosed: true } });
   }
 
   private awaitingPayment() {
@@ -203,13 +223,20 @@ export class OrderPage {
       !this.browser
     )
       return;
+    const payerDocument = this.order()?.checkout_accepts_identification
+      ? this.payerDocument().replace(/[. -]/g, '')
+      : '';
+    if (payerDocument && !/^[0-9]{7,8}$/.test(payerDocument)) {
+      this.paymentError.set('Ingresá una cédula uruguaya de 7 u 8 dígitos o dejá el campo vacío.');
+      return;
+    }
     this.paying.set(true);
     this.paymentError.set('');
     this.message.set('');
     try {
       this.paymentKey ??= this.browser.crypto.randomUUID();
       if (await this.client.redirectToPayment(
-        this.reference, this.paymentKey, this.browser, this.order()?.payment_rejection,
+        this.reference, this.paymentKey, this.browser, this.order()?.payment_rejection, payerDocument,
       )) return;
       this.message.set(
         'Estamos preparando el enlace de pago. Probá abrirlo de nuevo en un momento.',

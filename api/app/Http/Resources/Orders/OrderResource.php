@@ -28,6 +28,8 @@ class OrderResource extends JsonResource
         return $this->relationLoaded('items') ? [
             ...$summary,
             'terms_version' => $this->terms_version,
+            'checkout_accepts_identification' => $this->when($this->checkout_managed && $this->status === OrderStatus::PendingPayment
+                && $this->user_id !== null && $this->reservation_expires_at === null && config('mercadopago.checkout_orders') === true, true),
             'checkout_restartable' => $this->when($this->checkout_managed && $this->status === OrderStatus::PaymentExpired
                 && $this->paid_at === null && $this->stock_released_at !== null,
                 fn () => $this->checkoutCanRestart($this->payment?->attempts()->latest('id')->first())),

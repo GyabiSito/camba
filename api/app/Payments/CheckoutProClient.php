@@ -9,6 +9,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use MercadoPago\Client\Common\RequestOptions;
 use MercadoPago\Client\Preference\PreferenceClient;
 use MercadoPago\Net\MPHttpClient;
@@ -16,11 +17,14 @@ use MercadoPago\Net\MPRequest;
 use MercadoPago\Net\MPResponse;
 use Ramsey\Uuid\Uuid;
 use RuntimeException;
+use SensitiveParameter;
 use TypeError;
 
 class CheckoutProClient implements MPHttpClient
 {
     private const API = 'https://api.mercadopago.com';
+
+    private const MAX_INSTALLMENTS = 12;
 
     private const CHECKOUT_HOSTS = ['www.mercadopago.com.uy', 'mercadopago.com.uy', 'www.mercadopago.com', 'mercadopago.com'];
 
@@ -52,7 +56,7 @@ class CheckoutProClient implements MPHttpClient
             'notification_url' => $origin.'/api/v1/webhooks/mercadopago?source_news=webhooks',
             'auto_return' => 'approved',
             'binary_mode' => true,
-            'payment_methods' => ['installments' => 1, 'default_installments' => 1],
+            'payment_methods' => ['installments' => self::MAX_INSTALLMENTS],
             'expires' => true,
             'expiration_date_from' => now()->format('Y-m-d\TH:i:s.vP'),
             'expiration_date_to' => $expires->format('Y-m-d\TH:i:s.vP'),
@@ -74,32 +78,68 @@ class CheckoutProClient implements MPHttpClient
         return ['id' => $id, 'url' => $url];
     }
 
-    public function orderPayload(string $reference, int $attemptId, array $lines, int $shipping, int $total): array
-    {
+    public function orderPayload(
+        string $reference,
+        int $attemptId,
+        array $lines,
+        int $shipping,
+        int $total,
+        array $contact,
+        ?DateTimeInterface $registeredAt,
+        #[SensitiveParameter] ?string $payerDocument = null,
+    ): array {
         $origin = $this->publicOrigin() ?? throw new RuntimeException('Checkout Pro needs a public HTTPS storefront origin.');
         $amount = fn (int $cents): string => sprintf('%d.%02d', intdiv($cents, 100), $cents % 100);
         if ($lines === [] || $shipping < 0 || $total <= 0
             || array_sum(array_map(fn (array $line) => $line['quantity'] * $line['unit_price_cents'], $lines)) + $shipping !== $total) {
             throw new RuntimeException('Checkout total does not match the items.');
         }
-        $items = array_map(fn (array $line) => [
-            'title' => $line['name'], 'unit_price' => $amount($line['unit_price_cents']), 'quantity' => $line['quantity'],
-        ], $lines);
+        $items = array_map(function (array $line) use ($amount): array {
+            $details = array_filter([
+                'external_code' => trim($line['sku'] ?? ''),
+                'category_id' => trim($line['category_slug'] ?? ''),
+                'description' => Str::limit(Str::squish($line['description'] ?? ''), 255, ''),
+            ], static fn (string $value): bool => $value !== '');
+
+            return [
+                'title' => $line['name'], 'unit_price' => $amount($line['unit_price_cents']), 'quantity' => $line['quantity'],
+                ...$details,
+            ];
+        }, $lines);
         if ($shipping > 0) {
             $items[] = ['title' => 'Entrega', 'unit_price' => $amount($shipping), 'quantity' => 1];
         }
         $return = $origin.'/pedidos/'.rawurlencode($reference).'?retorno=mercadopago';
 
-        return [
+        $payload = [
             'type' => 'online', 'processing_mode' => 'manual', 'capture_mode' => 'automatic',
             'external_reference' => self::attemptReference($reference, $attemptId),
             'total_amount' => $amount($total), 'items' => $items,
             'expiration_time' => 'PT'.(int) config('checkout.checkout_pro_reservation_minutes').'M',
             'config' => [
+                'statement_descriptor' => 'CAMBA',
                 'online' => ['success_url' => $return, 'failure_url' => $return, 'pending_url' => $return, 'auto_return' => 'all'],
-                'payment_method' => ['max_installments' => 1],
+                'payment_method' => ['max_installments' => self::MAX_INSTALLMENTS],
             ],
         ];
+
+        $email = trim($contact['email'] ?? '');
+        if ($email !== '') {
+            $name = explode(' ', Str::squish($contact['name'] ?? ''), 2);
+            $payload['payer'] = array_filter([
+                'email' => $email,
+                'first_name' => $name[0],
+                'last_name' => $name[1] ?? '',
+            ], static fn (string $value): bool => $value !== '');
+            if ($payerDocument !== null) {
+                $payload['payer']['identification'] = ['type' => 'CI', 'number' => $payerDocument];
+            }
+        }
+        if ($registeredAt !== null) {
+            $payload['additional_info'] = ['payer.registration_date' => $registeredAt->format('Y-m-d\TH:i:s.vP')];
+        }
+
+        return $payload;
     }
 
     public function createOrder(array $payload, string $key): array
@@ -218,9 +258,11 @@ class CheckoutProClient implements MPHttpClient
                 default => null,
             };
             if ($status !== null) {
+                $operationNumber = $payment['reference']['id'] ?? $payment['reference_id'] ?? null;
                 $evidence[$paymentId] = [
                     'id' => $paymentId, 'reference' => $parts[1], 'attempt_id' => (int) $parts[2], 'provider_order_id' => $id,
                     'amount_cents' => $amount, 'status' => $status, 'updated_at' => $updated->format('Y-m-d\TH:i:s.v\Z'),
+                    ...(self::isNumericId($operationNumber) ? ['operation_number' => (string) $operationNumber] : []),
                     ...($status === 'refunded' ? ['refunded_cents' => $amount] : []),
                 ];
             }
@@ -238,6 +280,8 @@ class CheckoutProClient implements MPHttpClient
         return [
             'id' => $id, 'reference' => $reference, 'order_reference' => $parts[1], 'attempt_id' => (int) $parts[2],
             'amount_cents' => $total, 'state' => $state, 'detail' => $detail,
+            'unpaid_checkout' => $state === 'created' && $detail === 'created' && $payments === []
+                && ($paid === 0 || ! array_key_exists('total_paid_amount', $payload)),
             'expires_at' => $created->add(new DateInterval($duration)), 'updated_at' => $updated->format('Y-m-d\TH:i:s.v\Z'),
             'url' => self::isCheckoutUrl($url) ? $url : null, 'payments' => array_values($evidence),
         ];
@@ -343,6 +387,24 @@ class CheckoutProClient implements MPHttpClient
     public static function attemptReference(string $reference, int $attemptId): string
     {
         return $reference.'_attempt_'.$attemptId;
+    }
+
+    public function findOperationNumber(string $orderReference, int $attemptId, int $amountCents): ?string
+    {
+        $reference = self::attemptReference($orderReference, $attemptId);
+        $search = $this->get('/v1/payments/search', ['external_reference' => $reference, 'limit' => 2]);
+        $results = $search['results'] ?? null;
+        if (! in_array($search['paging']['total'] ?? null, [1, '1'], true)
+            || ! is_array($results) || ! array_is_list($results) || count($results) !== 1
+            || ! self::isNumericId($results[0]['id'] ?? null)) {
+            return null;
+        }
+
+        $payment = $this->payment((string) $results[0]['id']);
+
+        return $payment['reference'] === $orderReference && ($payment['attempt_id'] ?? null) === $attemptId
+            && $payment['amount_cents'] === $amountCents && in_array($payment['status'], ['approved', 'refunded', 'charged_back'], true)
+                ? $payment['id'] : null;
     }
 
     /** @return list<string> Look these IDs up individually before treating them as evidence. */

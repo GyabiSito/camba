@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e
-ARG PHP_IMAGE=php:8.4-fpm-bookworm@sha256:587f5baa2cfe29e6473c0b804a501d989df1913a3f7b8f9ffefe30da551acbca
+ARG PHP_IMAGE=php:8.4.28-fpm-bookworm@sha256:54ce0ded7582385bf6b522aff920d2eff5ec60da9476d8c52ce6aa69c9c5c7cb
 ARG COMPOSER_IMAGE=composer:2@sha256:af98f42dfff7c68ba8d53c2164fd9fde1087b7d449514baa38c418b1f6bc4bac
 
 FROM ${COMPOSER_IMAGE} AS composer

@@ -28,6 +28,9 @@ if [[ -n ${CAMBA_EDGE_COMPOSE_FILE:-} ]]; then
   [[ $CAMBA_EDGE_COMPOSE_FILE = /* && -r $CAMBA_EDGE_COMPOSE_FILE ]] || fail 'edge Compose file unavailable'
   compose_files+=(-f "$CAMBA_EDGE_COMPOSE_FILE")
 fi
+executor_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+private_api_compose="$executor_dir/compose.private-ssr-api.yml"
+[[ -r $private_api_compose ]] || fail 'private SSR API Compose file unavailable'
 cd -- "$state_dir"
 state_dir=$(pwd -P)
 exec {lock_fd}>"$state_dir/.release.lock"
@@ -37,6 +40,7 @@ declare -A requested images sequences
 components=(api store admin)
 current="$state_dir/current.env"
 previous="$state_dir/previous.env"
+private_api_applied=false
 for entry in "$@"; do
   kind=${entry%%=*}
   ref=${entry#*=}
@@ -58,6 +62,10 @@ if [[ -e $current ]]; then
         kind=${key#CAMBA_}; kind=${kind%_SEQUENCE}; kind=${kind,,}
         [[ -z ${sequences[$kind]:-} ]] && valid_sequence "$value" || fail 'current manifest contains an invalid sequence'
         sequences[$kind]=$value
+        ;;
+      CAMBA_PRIVATE_SSR_API)
+        [[ $value == 1 && $private_api_applied == false ]] || fail 'current manifest contains an invalid private SSR API setting'
+        private_api_applied=true
         ;;
       *) fail 'current manifest contains an unexpected field';;
     esac
@@ -97,6 +105,12 @@ for kind in "${components[@]}"; do
   [[ -n ${images[$kind]:-} ]] || fail 'first release must supply api, store, and admin'
 done
 
+image_services=("${services[@]}")
+if ! $private_api_applied; then
+  [[ " ${services[*]} " == *' api '* ]] || services+=(api)
+  [[ " ${services[*]} " == *' store '* ]] || services+=(store)
+fi
+
 next=$(mktemp "$state_dir/.next.XXXXXXXX")
 old=$(mktemp "$state_dir/.old.XXXXXXXX")
 trap 'rm -f -- "$next" "$old"' EXIT
@@ -104,6 +118,7 @@ if [[ -f $current ]]; then cp -- "$current" "$old"; fi
 for kind in "${components[@]}"; do
   printf 'CAMBA_%s_IMAGE=%s\nCAMBA_%s_SEQUENCE=%s\n' "${kind^^}" "${images[$kind]}" "${kind^^}" "${sequences[$kind]}" >>"$next"
 done
+printf 'CAMBA_PRIVATE_SSR_API=1\n' >>"$next"
 if (( ${#services[@]} == 0 )); then
   mv -f -- "$next" "$current"
   printf 'Recorded release %s, images already current\n' "$sequence"
@@ -116,19 +131,38 @@ compose() (
   # Only the validated manifest controls image selection. Do not source runtime secrets.
   unset CAMBA_API_IMAGE CAMBA_STORE_IMAGE CAMBA_ADMIN_IMAGE
   export CAMBA_COMPOSE_PROJECT="$project"
+  if grep -qxF 'CAMBA_PRIVATE_SSR_API=1' "$manifest"; then
+    compose_files+=(-f "$private_api_compose")
+  fi
   docker compose --project-name "$project" --env-file "$env_file" --env-file "$manifest" "${compose_files[@]}" "$@"
 )
 
+verify_private_api() {
+  compose "$1" exec -T store node -e '
+    const origin = "http://" + process.argv[1] + "-internal-api:8080";
+    if (process.env.CAMBA_SSR_API_ORIGIN !== origin) throw new Error("Unexpected Store SSR API origin");
+    fetch(origin + "/ready", { signal: AbortSignal.timeout(5000) }).then(response => {
+      if (!response.ok) throw new Error("Private API readiness returned HTTP " + response.status);
+    }).catch(error => {
+      console.error("Store cannot reach the private Camba API:", error.message);
+      process.exitCode = 1;
+    });
+  ' "$project"
+}
+
 compose "$next" config --quiet
-compose "$next" pull "${services[@]}"
+if (( ${#image_services[@]} )); then
+  compose "$next" pull "${image_services[@]}"
+fi
 if $api_changed; then
   compose "$next" --profile release run --rm --no-deps migrate
 fi
-if ! compose "$next" up -d --no-deps --wait --wait-timeout 120 "${services[@]}"; then
+if ! compose "$next" up -d --no-deps --wait --wait-timeout 120 "${services[@]}" ||
+   { ! $private_api_applied && ! verify_private_api "$next"; }; then
   if [[ -s $old ]]; then
     compose "$old" up -d --no-deps --wait --wait-timeout 120 "${services[@]}" ||
       fail 'update and automatic image rollback failed; use the recorded current manifest'
-    fail 'update failed; previous images restored, schema not reverted'
+    fail 'update failed; previous release restored, schema not reverted'
   fi
   fail 'first release did not become healthy; no manifest recorded, inspect the isolated services'
 fi
