@@ -9,5 +9,6 @@ export const business = {
     { label: '099 387 986', href: 'tel:+59899387986' },
   ],
   privacyContact: 'María Valeria Hernández',
-  instagram: 'https://www.instagram.com/camba.com.uy',
+  url: 'https://www.camba.com.uy',
+  instagram: 'https://www.instagram.com/camba.com.uy/',
 } as const;
